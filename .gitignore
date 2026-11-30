@@ -1,0 +1,9 @@
+# Python / backend
+backend/.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+backend/*.db
+
+# Claude local settings
+.claude/
