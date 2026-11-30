@@ -64,30 +64,21 @@ class CompareScreen extends StatelessWidget {
       ]),
       const SizedBox(height: 12),
       if (allPts.length > 1)
-        ClipRRect(
-          borderRadius: BorderRadius.circular(14),
-          child: SizedBox(
-            height: 260,
-            child: FlutterMap(
-              options: MapOptions(
-                initialCameraFit: CameraFit.bounds(bounds: LatLngBounds.fromPoints(allPts), padding: const EdgeInsets.all(24)),
-              ),
-              children: [
-                darkTileLayer(),
-                PolylineLayer(polylines: [
-                  for (var i = 0; i < rides.length; i++)
-                    Polyline(
-                      points: [
-                        for (final p in (rides[i]['points'] as List).cast<Json>())
-                          LatLng((p['lat'] as num).toDouble(), (p['lon'] as num).toDouble())
-                      ],
-                      color: _c(i),
-                      strokeWidth: 3,
-                    ),
-                ]),
-              ],
-            ),
-          ),
+        FittedMap(
+          fit: allPts,
+          layers: [
+            PolylineLayer(polylines: [
+              for (var i = 0; i < rides.length; i++)
+                Polyline(
+                  points: [
+                    for (final p in (rides[i]['points'] as List).cast<Json>())
+                      LatLng((p['lat'] as num).toDouble(), (p['lon'] as num).toDouble())
+                  ],
+                  color: _c(i),
+                  strokeWidth: 3,
+                ),
+            ]),
+          ],
         ),
       const SectionHeader('Datos'),
       Container(

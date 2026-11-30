@@ -476,6 +476,52 @@ Marker dotMarker(LatLng p, Color color, {IconData? icon}) => Marker(
       ),
     );
 
+/// Map that frames [fit] once it is laid out (fitting before layout leaves the tiles blank).
+class FittedMap extends StatefulWidget {
+  final List<LatLng> fit;
+  final List<Widget> layers;
+  final double height;
+  final bool interactive;
+  const FittedMap({super.key, required this.fit, required this.layers, this.height = 260, this.interactive = true});
+
+  @override
+  State<FittedMap> createState() => _FittedMapState();
+}
+
+class _FittedMapState extends State<FittedMap> {
+  final controller = MapController();
+
+  void _fit() {
+    if (widget.fit.length < 2) return;
+    controller.fitCamera(
+      CameraFit.bounds(bounds: LatLngBounds.fromPoints(widget.fit), padding: const EdgeInsets.all(28), maxZoom: 18),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) => ClipRRect(
+        borderRadius: BorderRadius.circular(14),
+        child: SizedBox(
+          height: widget.height,
+          child: widget.fit.isEmpty
+              ? Container(color: RC.surface, child: const Center(child: Text('Sin datos GPS')))
+              : FlutterMap(
+                  mapController: controller,
+                  options: MapOptions(
+                    initialCenter: widget.fit.first,
+                    initialZoom: 15,
+                    backgroundColor: RC.surface,
+                    onMapReady: _fit,
+                    interactionOptions: InteractionOptions(
+                      flags: widget.interactive ? InteractiveFlag.all & ~InteractiveFlag.rotate : InteractiveFlag.none,
+                    ),
+                  ),
+                  children: [darkTileLayer(), ...widget.layers],
+                ),
+        ),
+      );
+}
+
 class RideMap extends StatelessWidget {
   final List<Json> points;
   final LatLng? finish;
@@ -486,34 +532,19 @@ class RideMap extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final ll = [for (final p in points) LatLng((p['lat'] as num).toDouble(), (p['lon'] as num).toDouble())];
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(14),
-      child: SizedBox(
-        height: height,
-        child: ll.isEmpty
-            ? Container(color: RC.surface, child: const Center(child: Text('Sin datos GPS')))
-            : FlutterMap(
-                options: MapOptions(
-                  initialCameraFit: ll.length > 1
-                      ? CameraFit.bounds(bounds: LatLngBounds.fromPoints(ll), padding: const EdgeInsets.all(28))
-                      : null,
-                  initialCenter: ll.first,
-                  initialZoom: 15,
-                  interactionOptions: InteractionOptions(
-                    flags: interactive ? InteractiveFlag.all & ~InteractiveFlag.rotate : InteractiveFlag.none,
-                  ),
-                ),
-                children: [
-                  darkTileLayer(),
-                  PolylineLayer(polylines: speedPolylines(points)),
-                  MarkerLayer(markers: [
-                    dotMarker(ll.first, RC.green, icon: Icons.play_arrow),
-                    dotMarker(ll.last, RC.red, icon: Icons.stop),
-                    if (finish != null) dotMarker(finish!, Colors.black, icon: Icons.sports_score),
-                  ]),
-                ],
-              ),
-      ),
+    return FittedMap(
+      fit: ll,
+      height: height,
+      interactive: interactive,
+      layers: [
+        PolylineLayer(polylines: speedPolylines(points)),
+        if (ll.isNotEmpty)
+          MarkerLayer(markers: [
+            dotMarker(ll.first, RC.green, icon: Icons.play_arrow),
+            dotMarker(ll.last, RC.red, icon: Icons.stop),
+            if (finish != null) dotMarker(finish!, Colors.black, icon: Icons.sports_score),
+          ]),
+      ],
     );
   }
 }
