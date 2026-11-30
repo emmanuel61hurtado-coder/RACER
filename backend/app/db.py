@@ -84,6 +84,85 @@ CREATE TABLE IF NOT EXISTS points (
 );
 CREATE INDEX IF NOT EXISTS idx_points_ride ON points(ride_id, t);
 
+CREATE TABLE IF NOT EXISTS users (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    email TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    password_hash TEXT NOT NULL,
+    name TEXT NOT NULL DEFAULT 'Rider',
+    nickname TEXT NOT NULL DEFAULT '',
+    country TEXT NOT NULL DEFAULT '',
+    units TEXT NOT NULL DEFAULT 'metric',
+    auto_pause INTEGER NOT NULL DEFAULT 1,
+    voice_feedback INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+-- Engine Intelligence ------------------------------------------------------
+CREATE TABLE IF NOT EXISTS engine_profiles (
+    bike_id INTEGER PRIMARY KEY REFERENCES bikes(id) ON DELETE CASCADE,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    cylinders INTEGER NOT NULL DEFAULT 4,
+    architecture TEXT NOT NULL DEFAULT 'inline',
+    strokes INTEGER NOT NULL DEFAULT 4 CHECK (strokes IN (2, 4)),
+    firing_order TEXT NOT NULL DEFAULT '',
+    firing_intervals TEXT NOT NULL DEFAULT '',
+    idle_rpm INTEGER,
+    redline_rpm INTEGER,
+    max_rpm INTEGER,
+    exhaust TEXT NOT NULL DEFAULT '',
+    exhaust_notes TEXT NOT NULL DEFAULT '',
+    reference_notes TEXT NOT NULL DEFAULT '',
+    updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS engine_sessions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    bike_id INTEGER REFERENCES bikes(id) ON DELETE SET NULL,
+    label TEXT NOT NULL DEFAULT '',
+    condition TEXT NOT NULL DEFAULT '',
+    phone_model TEXT NOT NULL DEFAULT '',
+    mic_position TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    duration_s REAL NOT NULL DEFAULT 0,
+    sample_rate INTEGER NOT NULL DEFAULT 0,
+    audio_path TEXT,
+    reference_rpm REAL,
+    reference_source TEXT NOT NULL DEFAULT '',
+    profile_snapshot TEXT NOT NULL DEFAULT '{}',
+    audio_json TEXT NOT NULL DEFAULT '{}',
+    vibration_json TEXT,
+    estimate_rpm REAL,
+    estimate_freq_hz REAL,
+    estimate_method TEXT,
+    estimate_status TEXT NOT NULL DEFAULT 'unavailable',
+    estimate_confidence REAL,
+    quality_score REAL,
+    algorithm_version TEXT NOT NULL DEFAULT ''
+);
+
+CREATE TABLE IF NOT EXISTS engine_estimates (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    session_id INTEGER NOT NULL REFERENCES engine_sessions(id) ON DELETE CASCADE,
+    t_s REAL NOT NULL,
+    rpm REAL,
+    freq_hz REAL,
+    method TEXT NOT NULL,
+    confidence REAL NOT NULL,
+    quality REAL NOT NULL,
+    status TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_estimates_session ON engine_estimates(session_id, t_s);
+
+CREATE TABLE IF NOT EXISTS validation_runs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    algorithm_version TEXT NOT NULL,
+    metrics_json TEXT NOT NULL,
+    calibration_json TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS laps (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     ride_id INTEGER NOT NULL REFERENCES rides(id) ON DELETE CASCADE,
@@ -130,12 +209,41 @@ def get_conn():
         conn.close()
 
 
+def _add_column(conn, table: str, column: str, decl: str) -> None:
+    cols = {r["name"] for r in conn.execute(f"PRAGMA table_info({table})")}
+    if column not in cols:
+        conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {decl}")
+
+
 def init_db() -> None:
+    DB_PATH.parent.mkdir(parents=True, exist_ok=True)
     with get_conn() as conn:
         conn.executescript(SCHEMA)
         conn.execute("INSERT OR IGNORE INTO profile (id) VALUES (1)")
+        # multi-user migration: rows created before login existed have user_id NULL
+        for table in ("bikes", "circuits", "rides"):
+            _add_column(conn, table, "user_id", "INTEGER REFERENCES users(id) ON DELETE CASCADE")
         if conn.execute("SELECT COUNT(*) FROM circuits").fetchone()[0] == 0:
             conn.executemany(
                 "INSERT INTO circuits (name, country, length_m, finish_lat, finish_lon) VALUES (?,?,?,?,?)",
                 SEED_CIRCUITS,
             )
+
+
+def setup_new_user(conn, user_id: int) -> None:
+    """First user inherits the data recorded before accounts existed; everyone else gets the seed circuits."""
+    first = conn.execute("SELECT COUNT(*) FROM users").fetchone()[0] == 1
+    if first:
+        for table in ("bikes", "circuits", "rides"):
+            conn.execute(f"UPDATE {table} SET user_id=? WHERE user_id IS NULL", (user_id,))
+        old = conn.execute("SELECT * FROM profile WHERE id=1").fetchone()
+        if old:
+            conn.execute(
+                "UPDATE users SET nickname=?, country=?, units=?, auto_pause=?, voice_feedback=? WHERE id=?",
+                (old["nickname"], old["country"], old["units"], old["auto_pause"], old["voice_feedback"], user_id),
+            )
+    if conn.execute("SELECT COUNT(*) FROM circuits WHERE user_id=?", (user_id,)).fetchone()[0] == 0:
+        conn.executemany(
+            "INSERT INTO circuits (name, country, length_m, finish_lat, finish_lon, user_id) VALUES (?,?,?,?,?,?)",
+            [(*c, user_id) for c in SEED_CIRCUITS],
+        )

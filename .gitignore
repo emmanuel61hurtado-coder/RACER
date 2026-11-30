@@ -7,3 +7,6 @@ backend/*.db
 
 # Claude local settings
 .claude/
+
+# Engine Intelligence data (audio, secret key)
+backend/data/
