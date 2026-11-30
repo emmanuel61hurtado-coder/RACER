@@ -120,6 +120,18 @@ class _ProfileScreenState extends State<ProfileScreen> {
           ),
           const SizedBox(height: 24),
           FilledButton(onPressed: saving ? null : _save, child: const Text('GUARDAR')),
+          const SizedBox(height: 12),
+          if (AppState.I.profile['email'] != null)
+            Center(child: Text('${AppState.I.profile['email']}', style: const TextStyle(color: RC.muted))),
+          TextButton.icon(
+            onPressed: () async {
+              if (await confirmDialog(context, 'Cerrar sesión', '¿Quieres salir de tu cuenta?', ok: 'SALIR')) {
+                await AppState.I.logout();
+              }
+            },
+            icon: const Icon(Icons.logout, color: RC.red),
+            label: const Text('Cerrar sesión', style: TextStyle(color: RC.red)),
+          ),
         ]),
       );
 }

@@ -2,7 +2,9 @@ import 'package:flutter/material.dart';
 
 import 'api.dart';
 import 'screens/garage.dart';
+import 'screens/engine/engine_screen.dart';
 import 'screens/home.dart';
+import 'screens/login.dart';
 import 'screens/profile.dart';
 import 'screens/rides.dart';
 import 'screens/stats.dart';
@@ -22,7 +24,10 @@ class RacerApp extends StatelessWidget {
         title: 'RACER',
         debugShowCheckedModeBanner: false,
         theme: buildTheme(),
-        home: const Shell(),
+        home: ListenableBuilder(
+          listenable: AppState.I,
+          builder: (_, _) => AppState.I.loggedIn ? Shell(key: ValueKey(AppState.I.token)) : const LoginScreen(),
+        ),
       );
 }
 
@@ -42,6 +47,7 @@ class _ShellState extends State<Shell> {
       HomeScreen(onOpenTab: (i) => setState(() => _tab = i)),
       const RidesScreen(),
       const GarageScreen(),
+      const EngineScreen(),
       const StatsScreen(),
       const ProfileScreen(),
     ];
@@ -59,6 +65,7 @@ class _ShellState extends State<Shell> {
           NavigationDestination(icon: Icon(Icons.speed), label: 'Ride'),
           NavigationDestination(icon: Icon(Icons.history), label: 'Recorridos'),
           NavigationDestination(icon: Icon(Icons.two_wheeler), label: 'Garaje'),
+          NavigationDestination(icon: Icon(Icons.graphic_eq), label: 'Engine'),
           NavigationDestination(icon: Icon(Icons.insights), label: 'Estadísticas'),
           NavigationDestination(icon: Icon(Icons.person), label: 'Perfil'),
         ],
