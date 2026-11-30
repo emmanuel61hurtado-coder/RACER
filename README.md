@@ -2,6 +2,13 @@
 
 App para motociclistas: graba recorridos por GPS, mide velocidad y ángulo de inclinación, cronometra vueltas en circuito, gestiona tu garaje de motos y exporta a GPX/KML/CSV.
 
+<p>
+  <img src="docs/capturas/01-inicio.jpg" width="180">
+  <img src="docs/capturas/02-grabacion-en-vivo.jpg" width="180">
+  <img src="docs/capturas/03-detalle-sesion.jpg" width="180">
+  <img src="docs/capturas/05-comparar.jpg" width="180">
+</p>
+
 - `backend/` — API en FastAPI + SQLite
 - `app/` — app Flutter (Android, iOS, web, Windows)
 
