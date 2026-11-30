@@ -2,7 +2,9 @@ import math
 import os
 import tempfile
 
-os.environ["RACER_DB"] = os.path.join(tempfile.mkdtemp(), "test.db")
+_tmp = tempfile.mkdtemp()
+os.environ["RACER_DB"] = os.path.join(_tmp, "test.db")
+os.environ["RACER_DATA"] = _tmp
 
 from fastapi.testclient import TestClient  # noqa: E402
 
@@ -25,6 +27,9 @@ def lap_points(lat0, lon0, laps=3, t0=1_700_000_000_000):
 
 def test_full_flow():
     with TestClient(app) as c:
+        assert c.get("/api/bikes").status_code == 401
+        tok = c.post("/api/auth/register", json={"email": "a@test.com", "password": "secreto123"}).json()["token"]
+        c.headers["Authorization"] = f"Bearer {tok}"
         bike = c.post("/api/bikes", json={"brand": "Ducati", "model": "Panigale V4", "track_front_pressure": 2.1}).json()
         bike2 = c.post("/api/bikes", json={"brand": "Yamaha", "model": "MT-07"}).json()
         assert [b["id"] for b in c.post("/api/bikes/reorder", json={"ids": [bike2["id"], bike["id"]]}).json()] == [bike2["id"], bike["id"]]
@@ -51,3 +56,11 @@ def test_full_flow():
         assert c.get(f"/api/bikes/{bike['id']}").json()["rides_count"] == 1
         c.delete(f"/api/rides/{ride['id']}")
         assert c.get("/api/rides").json() == []
+
+        # a second user sees none of the first user's data
+        tok2 = c.post("/api/auth/register", json={"email": "b@test.com", "password": "secreto123"}).json()["token"]
+        h2 = {"Authorization": f"Bearer {tok2}"}
+        assert c.get("/api/bikes", headers=h2).json() == []
+        assert c.get(f"/api/bikes/{bike['id']}", headers=h2).status_code == 404
+        assert len(c.get("/api/circuits", headers=h2).json()) == 7  # own copy of the seed circuits
+        assert c.post("/api/auth/login", json={"email": "a@test.com", "password": "malmal123"}).status_code == 401
