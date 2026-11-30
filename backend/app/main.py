@@ -1,17 +1,21 @@
-"""RACER API: rides, garage, circuits, stats and exports."""
+"""RACER API: rides, garage, circuits, stats and exports (+ auth and Engine Intelligence modules)."""
 from __future__ import annotations
 
 from contextlib import asynccontextmanager
 from datetime import datetime
 from typing import Literal, Optional
 
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import Depends, FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
 from . import analysis, exporters
+from .core.deps import current_user
 from .db import get_conn, init_db
+from .modules.authentication.routes import router as auth_router
+from .modules.engine.routes import router as engine_router
+
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
@@ -19,13 +23,16 @@ async def lifespan(_: FastAPI):
     yield
 
 
-app = FastAPI(title="RACER API", version="1.0.0", lifespan=lifespan)
+app = FastAPI(title="RACER API", version="2.0.0", lifespan=lifespan)
 app.add_middleware(
     CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"],
     expose_headers=["Content-Disposition"],
 )
+app.include_router(auth_router)
+app.include_router(engine_router)
 
 Mode = Literal["road", "circuit", "track"]
+User = dict
 
 
 def rows(cur) -> list[dict]:
@@ -39,6 +46,14 @@ def one(cur, what: str = "Recurso") -> dict:
     return dict(r)
 
 
+def _owns(c, table: str, rid: Optional[int], uid: int, what: str) -> None:
+    """404 unless the row exists and belongs to the user (None is allowed)."""
+    if rid is None:
+        return
+    if c.execute(f"SELECT 1 FROM {table} WHERE id=? AND user_id=?", (rid, uid)).fetchone() is None:
+        raise HTTPException(404, f"{what} no encontrado")
+
+
 # ---------------------------------------------------------------- profile
 class Profile(BaseModel):
     name: str = "Rider"
@@ -50,22 +65,24 @@ class Profile(BaseModel):
 
 
 @app.get("/api/profile")
-def get_profile():
+def get_profile(user: User = Depends(current_user)):
     with get_conn() as c:
-        p = one(c.execute("SELECT * FROM profile WHERE id=1"))
+        p = one(c.execute(
+            "SELECT id, email, name, nickname, country, units, auto_pause, voice_feedback FROM users WHERE id=?",
+            (user["id"],)))
     p["auto_pause"] = bool(p["auto_pause"])
     p["voice_feedback"] = bool(p["voice_feedback"])
     return p
 
 
 @app.put("/api/profile")
-def put_profile(p: Profile):
+def put_profile(p: Profile, user: User = Depends(current_user)):
     with get_conn() as c:
         c.execute(
-            "UPDATE profile SET name=?, nickname=?, country=?, units=?, auto_pause=?, voice_feedback=? WHERE id=1",
-            (p.name, p.nickname, p.country, p.units, int(p.auto_pause), int(p.voice_feedback)),
+            "UPDATE users SET name=?, nickname=?, country=?, units=?, auto_pause=?, voice_feedback=? WHERE id=?",
+            (p.name, p.nickname, p.country, p.units, int(p.auto_pause), int(p.voice_feedback), user["id"]),
         )
-    return get_profile()
+    return get_profile(user)
 
 
 # ---------------------------------------------------------------- bikes
@@ -100,45 +117,49 @@ FROM bikes b LEFT JOIN rides r ON r.bike_id = b.id AND r.status = 'finished'
 
 
 @app.get("/api/bikes")
-def list_bikes():
+def list_bikes(user: User = Depends(current_user)):
     with get_conn() as c:
-        return rows(c.execute(BIKE_STATS_SQL + " GROUP BY b.id ORDER BY b.position, b.id"))
+        return rows(c.execute(BIKE_STATS_SQL + " WHERE b.user_id=? GROUP BY b.id ORDER BY b.position, b.id",
+                              (user["id"],)))
 
 
 @app.get("/api/bikes/{bike_id}")
-def get_bike(bike_id: int):
+def get_bike(bike_id: int, user: User = Depends(current_user)):
     with get_conn() as c:
-        return one(c.execute(BIKE_STATS_SQL + " WHERE b.id=? GROUP BY b.id", (bike_id,)), "Moto")
+        return one(c.execute(BIKE_STATS_SQL + " WHERE b.id=? AND b.user_id=? GROUP BY b.id",
+                             (bike_id, user["id"])), "Moto")
 
 
 @app.post("/api/bikes", status_code=201)
-def create_bike(b: BikeIn):
+def create_bike(b: BikeIn, user: User = Depends(current_user)):
     with get_conn() as c:
-        pos = c.execute("SELECT COALESCE(MAX(position), -1) + 1 FROM bikes").fetchone()[0]
+        pos = c.execute("SELECT COALESCE(MAX(position), -1) + 1 FROM bikes WHERE user_id=?",
+                        (user["id"],)).fetchone()[0]
         cols = ", ".join(BIKE_FIELDS)
         qs = ", ".join("?" for _ in BIKE_FIELDS)
         cur = c.execute(
-            f"INSERT INTO bikes ({cols}, position) VALUES ({qs}, ?)",
-            [getattr(b, f) for f in BIKE_FIELDS] + [pos],
+            f"INSERT INTO bikes ({cols}, position, user_id) VALUES ({qs}, ?, ?)",
+            [getattr(b, f) for f in BIKE_FIELDS] + [pos, user["id"]],
         )
         new_id = cur.lastrowid
-    return get_bike(new_id)
+    return get_bike(new_id, user)
 
 
 @app.put("/api/bikes/{bike_id}")
-def update_bike(bike_id: int, b: BikeIn):
+def update_bike(bike_id: int, b: BikeIn, user: User = Depends(current_user)):
     with get_conn() as c:
         sets = ", ".join(f"{f}=?" for f in BIKE_FIELDS)
-        cur = c.execute(f"UPDATE bikes SET {sets} WHERE id=?", [getattr(b, f) for f in BIKE_FIELDS] + [bike_id])
+        cur = c.execute(f"UPDATE bikes SET {sets} WHERE id=? AND user_id=?",
+                        [getattr(b, f) for f in BIKE_FIELDS] + [bike_id, user["id"]])
         if cur.rowcount == 0:
             raise HTTPException(404, "Moto no encontrada")
-    return get_bike(bike_id)
+    return get_bike(bike_id, user)
 
 
 @app.delete("/api/bikes/{bike_id}", status_code=204)
-def delete_bike(bike_id: int):
+def delete_bike(bike_id: int, user: User = Depends(current_user)):
     with get_conn() as c:
-        c.execute("DELETE FROM bikes WHERE id=?", (bike_id,))
+        c.execute("DELETE FROM bikes WHERE id=? AND user_id=?", (bike_id, user["id"]))
 
 
 class Reorder(BaseModel):
@@ -146,11 +167,11 @@ class Reorder(BaseModel):
 
 
 @app.post("/api/bikes/reorder")
-def reorder_bikes(body: Reorder):
+def reorder_bikes(body: Reorder, user: User = Depends(current_user)):
     with get_conn() as c:
         for pos, bid in enumerate(body.ids):
-            c.execute("UPDATE bikes SET position=? WHERE id=?", (pos, bid))
-    return list_bikes()
+            c.execute("UPDATE bikes SET position=? WHERE id=? AND user_id=?", (pos, bid, user["id"]))
+    return list_bikes(user)
 
 
 # ---------------------------------------------------------------- circuits
@@ -164,47 +185,49 @@ class CircuitIn(BaseModel):
 
 
 @app.get("/api/circuits")
-def list_circuits():
+def list_circuits(user: User = Depends(current_user)):
     with get_conn() as c:
         return rows(c.execute("""
             SELECT ci.*, COUNT(r.id) AS sessions, MIN(r.best_lap_ms) AS best_lap_ms
             FROM circuits ci LEFT JOIN rides r ON r.circuit_id = ci.id AND r.status='finished'
-            GROUP BY ci.id ORDER BY ci.name"""))
+            WHERE ci.user_id=? GROUP BY ci.id ORDER BY ci.name""", (user["id"],)))
 
 
 @app.get("/api/circuits/{cid}")
-def get_circuit(cid: int):
+def get_circuit(cid: int, user: User = Depends(current_user)):
     with get_conn() as c:
-        return one(c.execute("SELECT * FROM circuits WHERE id=?", (cid,)), "Circuito")
+        return one(c.execute("SELECT * FROM circuits WHERE id=? AND user_id=?", (cid, user["id"])), "Circuito")
 
 
 @app.post("/api/circuits", status_code=201)
-def create_circuit(ci: CircuitIn):
+def create_circuit(ci: CircuitIn, user: User = Depends(current_user)):
     with get_conn() as c:
         cur = c.execute(
-            "INSERT INTO circuits (name, country, length_m, finish_lat, finish_lon, gate_radius_m) VALUES (?,?,?,?,?,?)",
-            (ci.name, ci.country, ci.length_m, ci.finish_lat, ci.finish_lon, ci.gate_radius_m),
+            "INSERT INTO circuits (name, country, length_m, finish_lat, finish_lon, gate_radius_m, user_id) "
+            "VALUES (?,?,?,?,?,?,?)",
+            (ci.name, ci.country, ci.length_m, ci.finish_lat, ci.finish_lon, ci.gate_radius_m, user["id"]),
         )
         new_id = cur.lastrowid
-    return get_circuit(new_id)
+    return get_circuit(new_id, user)
 
 
 @app.put("/api/circuits/{cid}")
-def update_circuit(cid: int, ci: CircuitIn):
+def update_circuit(cid: int, ci: CircuitIn, user: User = Depends(current_user)):
     with get_conn() as c:
         cur = c.execute(
-            "UPDATE circuits SET name=?, country=?, length_m=?, finish_lat=?, finish_lon=?, gate_radius_m=? WHERE id=?",
-            (ci.name, ci.country, ci.length_m, ci.finish_lat, ci.finish_lon, ci.gate_radius_m, cid),
+            "UPDATE circuits SET name=?, country=?, length_m=?, finish_lat=?, finish_lon=?, gate_radius_m=? "
+            "WHERE id=? AND user_id=?",
+            (ci.name, ci.country, ci.length_m, ci.finish_lat, ci.finish_lon, ci.gate_radius_m, cid, user["id"]),
         )
         if cur.rowcount == 0:
             raise HTTPException(404, "Circuito no encontrado")
-    return get_circuit(cid)
+    return get_circuit(cid, user)
 
 
 @app.delete("/api/circuits/{cid}", status_code=204)
-def delete_circuit(cid: int):
+def delete_circuit(cid: int, user: User = Depends(current_user)):
     with get_conn() as c:
-        c.execute("DELETE FROM circuits WHERE id=?", (cid,))
+        c.execute("DELETE FROM circuits WHERE id=? AND user_id=?", (cid, user["id"]))
 
 
 # ---------------------------------------------------------------- rides
@@ -250,21 +273,23 @@ LEFT JOIN circuits ci ON ci.id = r.circuit_id
 
 
 @app.post("/api/rides", status_code=201)
-def start_ride(body: RideStart):
+def start_ride(body: RideStart, user: User = Depends(current_user)):
     title = body.title or f"{MODE_LABEL[body.mode]} {datetime.now():%d/%m/%Y %H:%M}"
     with get_conn() as c:
+        _owns(c, "bikes", body.bike_id, user["id"], "Moto")
+        _owns(c, "circuits", body.circuit_id, user["id"], "Circuito")
         cur = c.execute(
-            "INSERT INTO rides (title, mode, bike_id, circuit_id) VALUES (?,?,?,?)",
-            (title, body.mode, body.bike_id, body.circuit_id),
+            "INSERT INTO rides (title, mode, bike_id, circuit_id, user_id) VALUES (?,?,?,?,?)",
+            (title, body.mode, body.bike_id, body.circuit_id, user["id"]),
         )
         rid = cur.lastrowid
-    return get_ride(rid, include_points=False)
+    return get_ride(rid, include_points=False, user=user)
 
 
 @app.post("/api/rides/{rid}/points")
-def add_points(rid: int, body: PointsIn):
+def add_points(rid: int, body: PointsIn, user: User = Depends(current_user)):
     with get_conn() as c:
-        one(c.execute("SELECT id FROM rides WHERE id=?", (rid,)), "Recorrido")
+        _owns(c, "rides", rid, user["id"], "Recorrido")
         c.executemany(
             "INSERT INTO points (ride_id, t, lat, lon, alt, speed, lean, accuracy) VALUES (?,?,?,?,?,?,?,?)",
             [(rid, p.t, p.lat, p.lon, p.alt, p.speed, p.lean, p.accuracy) for p in body.points],
@@ -304,18 +329,20 @@ def _analyze(c, rid: int) -> None:
 
 
 @app.post("/api/rides/{rid}/finish")
-def finish_ride(rid: int):
+def finish_ride(rid: int, user: User = Depends(current_user)):
     with get_conn() as c:
+        _owns(c, "rides", rid, user["id"], "Recorrido")
         _analyze(c, rid)
         c.execute("UPDATE rides SET status='finished', ended_at=datetime('now') WHERE id=?", (rid,))
-    return get_ride(rid)
+    return get_ride(rid, user=user)
 
 
 @app.post("/api/rides/{rid}/reanalyze")
-def reanalyze_ride(rid: int):
+def reanalyze_ride(rid: int, user: User = Depends(current_user)):
     with get_conn() as c:
+        _owns(c, "rides", rid, user["id"], "Recorrido")
         _analyze(c, rid)
-    return get_ride(rid)
+    return get_ride(rid, user=user)
 
 
 @app.get("/api/rides")
@@ -324,8 +351,9 @@ def list_rides(
     bike_id: Optional[int] = None,
     circuit_id: Optional[int] = None,
     limit: int = Query(200, le=1000),
+    user: User = Depends(current_user),
 ):
-    where, args = ["r.status='finished'"], []
+    where, args = ["r.status='finished'", "r.user_id=?"], [user["id"]]
     if mode:
         where.append("r.mode=?"); args.append(mode)
     if bike_id:
@@ -338,17 +366,17 @@ def list_rides(
 
 
 @app.get("/api/rides/compare")
-def compare_rides(ids: str = Query(..., description="IDs separados por comas")):
+def compare_rides(ids: str = Query(..., description="IDs separados por comas"), user: User = Depends(current_user)):
     id_list = [int(x) for x in ids.split(",") if x.strip()]
     if len(id_list) < 2:
         raise HTTPException(400, "Selecciona al menos dos recorridos")
-    return [get_ride(i) for i in id_list]
+    return [get_ride(i, user=user) for i in id_list]
 
 
 @app.get("/api/rides/{rid}")
-def get_ride(rid: int, include_points: bool = True):
+def get_ride(rid: int, include_points: bool = True, user: User = Depends(current_user)):
     with get_conn() as c:
-        ride = one(c.execute(RIDE_LIST_SQL + " WHERE r.id=?", (rid,)), "Recorrido")
+        ride = one(c.execute(RIDE_LIST_SQL + " WHERE r.id=? AND r.user_id=?", (rid, user["id"])), "Recorrido")
         ride["laps"] = rows(c.execute("SELECT * FROM laps WHERE ride_id=? ORDER BY number", (rid,)))
         if include_points:
             ride["points"] = rows(c.execute(
@@ -357,26 +385,29 @@ def get_ride(rid: int, include_points: bool = True):
 
 
 @app.patch("/api/rides/{rid}")
-def update_ride(rid: int, body: RideUpdate):
+def update_ride(rid: int, body: RideUpdate, user: User = Depends(current_user)):
     data = body.model_dump(exclude_unset=True)
-    if data:
-        with get_conn() as c:
+    with get_conn() as c:
+        _owns(c, "rides", rid, user["id"], "Recorrido")
+        if data:
+            _owns(c, "bikes", data.get("bike_id"), user["id"], "Moto")
+            _owns(c, "circuits", data.get("circuit_id"), user["id"], "Circuito")
             sets = ", ".join(f"{k}=?" for k in data)
             c.execute(f"UPDATE rides SET {sets} WHERE id=?", list(data.values()) + [rid])
             if "circuit_id" in data or "mode" in data:
                 _analyze(c, rid)
-    return get_ride(rid)
+    return get_ride(rid, user=user)
 
 
 @app.delete("/api/rides/{rid}", status_code=204)
-def delete_ride(rid: int):
+def delete_ride(rid: int, user: User = Depends(current_user)):
     with get_conn() as c:
-        c.execute("DELETE FROM rides WHERE id=?", (rid,))
+        c.execute("DELETE FROM rides WHERE id=? AND user_id=?", (rid, user["id"]))
 
 
 @app.get("/api/rides/{rid}/export")
-def export_ride(rid: int, format: Literal["gpx", "kml", "csv"] = "gpx"):
-    ride = get_ride(rid)
+def export_ride(rid: int, format: Literal["gpx", "kml", "csv"] = "gpx", user: User = Depends(current_user)):
+    ride = get_ride(rid, user=user)
     pts = ride["points"]
     safe = "".join(ch if ch.isalnum() or ch in "-_" else "_" for ch in ride["title"]) or f"ride_{rid}"
     if format == "gpx":
@@ -391,28 +422,31 @@ def export_ride(rid: int, format: Literal["gpx", "kml", "csv"] = "gpx"):
 
 # ---------------------------------------------------------------- stats
 @app.get("/api/stats")
-def stats():
+def stats(user: User = Depends(current_user)):
+    uid = (user["id"],)
     with get_conn() as c:
         tot = dict(c.execute("""
             SELECT COUNT(*) AS rides, COALESCE(SUM(distance_m),0) AS distance_m,
                    COALESCE(SUM(moving_s),0) AS moving_s, COALESCE(MAX(max_speed),0) AS top_speed,
                    COALESCE(MAX(max_lean_left),0) AS top_lean_left,
                    COALESCE(MAX(max_lean_right),0) AS top_lean_right
-            FROM rides WHERE status='finished'""").fetchone())
+            FROM rides WHERE status='finished' AND user_id=?""", uid).fetchone())
         tot["by_mode"] = rows(c.execute("""
             SELECT mode, COUNT(*) AS rides, COALESCE(SUM(distance_m),0) AS distance_m,
                    COALESCE(SUM(moving_s),0) AS moving_s, COALESCE(MAX(max_speed),0) AS top_speed
-            FROM rides WHERE status='finished' GROUP BY mode"""))
+            FROM rides WHERE status='finished' AND user_id=? GROUP BY mode""", uid))
         tot["monthly"] = rows(c.execute("""
             SELECT strftime('%Y-%m', started_at) AS month, COUNT(*) AS rides,
                    COALESCE(SUM(distance_m),0) AS distance_m
-            FROM rides WHERE status='finished' GROUP BY month ORDER BY month DESC LIMIT 12"""))
+            FROM rides WHERE status='finished' AND user_id=? GROUP BY month ORDER BY month DESC LIMIT 12""", uid))
         tot["best_laps"] = rows(c.execute("""
             SELECT ci.id AS circuit_id, ci.name AS circuit_name, MIN(r.best_lap_ms) AS best_lap_ms
             FROM rides r JOIN circuits ci ON ci.id = r.circuit_id
-            WHERE r.status='finished' AND r.best_lap_ms IS NOT NULL GROUP BY ci.id ORDER BY ci.name"""))
+            WHERE r.status='finished' AND r.user_id=? AND r.best_lap_ms IS NOT NULL
+            GROUP BY ci.id ORDER BY ci.name""", uid))
         tot["last_ride"] = None
-        last = c.execute(RIDE_LIST_SQL + " WHERE r.status='finished' ORDER BY r.started_at DESC, r.id DESC LIMIT 1").fetchone()
+        last = c.execute(RIDE_LIST_SQL + " WHERE r.status='finished' AND r.user_id=? "
+                         "ORDER BY r.started_at DESC, r.id DESC LIMIT 1", uid).fetchone()
         if last:
             tot["last_ride"] = dict(last)
     return tot
