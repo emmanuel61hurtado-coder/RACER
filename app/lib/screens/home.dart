@@ -226,13 +226,17 @@ class _HomeScreenState extends State<HomeScreen> {
                 style: const TextStyle(fontSize: 10, color: RC.muted, fontWeight: FontWeight.w700)),
             const SizedBox(height: 2),
             Text('Del. ${fmtPressure(f)}   ·   Tras. ${fmtPressure(r)}', style: const TextStyle(fontWeight: FontWeight.w700)),
-            if ((b['front_tyre'] as String).isNotEmpty || (b['rear_tyre'] as String).isNotEmpty)
-              Text('${b['front_tyre']} ${b['front_size']} / ${b['rear_tyre']} ${b['rear_size']}',
-                  style: const TextStyle(fontSize: 12, color: RC.muted)),
+            if (_tyres(b).isNotEmpty) Text(_tyres(b), style: const TextStyle(fontSize: 12, color: RC.muted)),
           ]),
         ),
       ]),
     );
+  }
+
+  String _tyres(Json b) {
+    String side(String p) => '${b['${p}_tyre']} ${b['${p}_size']}'.trim();
+    final parts = [side('front'), side('rear')].where((s) => s.isNotEmpty);
+    return parts.join(' / ');
   }
 
   Widget _goButton(Json? bike, Json? circuit) => GestureDetector(

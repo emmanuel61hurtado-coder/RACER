@@ -438,13 +438,14 @@ class _ChartPainter extends CustomPainter {
 
 // ------------------------------------------------------------------ map
 
-const darkTiles = 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png';
+const mapTiles = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
 
+/// OpenStreetMap tiles inverted to a dark theme (no API key needed).
 TileLayer darkTileLayer() => TileLayer(
-      urlTemplate: darkTiles,
-      subdomains: const ['a', 'b', 'c', 'd'],
+      urlTemplate: mapTiles,
       userAgentPackageName: 'com.racer.racer',
-      retinaMode: true,
+      maxNativeZoom: 19,
+      tileBuilder: darkModeTileBuilder,
     );
 
 /// Track drawn in segments colored by speed.

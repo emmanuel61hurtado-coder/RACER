@@ -174,23 +174,23 @@ class Recorder extends ChangeNotifier {
   // Simulated rider on a closed loop around the circuit's finish line (or a default spot).
   void _startSim() {
     final origin = finish ?? const LatLng(4.6097, -74.0817);
-    final loop = _buildLoop(origin, mode == 'road' ? 1800 : 380);
+    final road = mode == 'road';
+    final loop = _buildLoop(origin, road ? 900 : 260, topKmh: road ? 110 : 240);
     var idx = 0.0;
     var t = DateTime.now().millisecondsSinceEpoch;
-    var v = 40.0;
+    var v = 30.0;
     final rnd = math.Random();
     _sim = Timer.periodic(const Duration(milliseconds: 250), (_) {
       if (paused) return;
-      final i = idx.floor() % loop.length;
-      final target = loop[i].$2;
-      v += (target - v) * .12;
-      // advance along the loop by v * dt
+      final target = loop[idx.floor() % loop.length].$2;
+      // brake hard (~9 m/s²), accelerate softer (~5 m/s²)
+      final dv = (target - v).clamp(-8.0, 4.5);
+      v = math.max(5, v + dv);
       var remaining = v / 3.6 * .25;
       while (remaining > 0) {
         final a = loop[idx.floor() % loop.length].$1, b = loop[(idx.floor() + 1) % loop.length].$1;
-        final seg = metersBetween(a, b);
-        final frac = idx - idx.floor();
-        final left = seg * (1 - frac);
+        final seg = math.max(metersBetween(a, b), .01);
+        final left = seg * (1 - (idx - idx.floor()));
         if (remaining < left) {
           idx += remaining / seg;
           remaining = 0;
@@ -203,20 +203,22 @@ class Recorder extends ChangeNotifier {
       final a = loop[j].$1, b = loop[(j + 1) % loop.length].$1;
       final f = idx - idx.floor();
       final pos = LatLng(a.latitude + (b.latitude - a.latitude) * f, a.longitude + (b.longitude - a.longitude) * f);
-      lean = loop[j].$3 * math.pow(v / loop[j].$2, 2).clamp(0, 1.2) + (rnd.nextDouble() - .5);
+      final kappa = loop[j].$3;
+      final l = math.atan(math.pow(v / 3.6, 2) * kappa / 9.81) * 180 / math.pi;
+      lean = l.clamp(-58.0, 58.0).toDouble() + (rnd.nextDouble() - .5);
       t += 250;
-      _onSample(Sample(t, pos, 120 + rnd.nextDouble(), v, lean, 3));
+      _onSample(Sample(t, pos, 120 + rnd.nextDouble(), v + (rnd.nextDouble() - .5), lean, 3));
     });
   }
 
-  /// Returns (point, target speed km/h, lean deg) along a closed track-like curve.
-  static List<(LatLng, double, double)> _buildLoop(LatLng start, double scale) {
-    const n = 360;
+  /// Returns (point, target speed km/h, signed curvature 1/m) along a closed track-like curve.
+  static List<(LatLng, double, double)> _buildLoop(LatLng start, double scale, {required double topKmh}) {
+    const n = 720;
     final raw = <Offset>[];
     for (var i = 0; i < n; i++) {
       final th = -math.pi / 2 + 2 * math.pi * i / n;
-      final r = 1 + .28 * math.sin(2 * th) + .12 * math.cos(3 * th + .6) + .06 * math.sin(5 * th);
-      raw.add(Offset(r * math.cos(th) * 1.5, r * math.sin(th)));
+      final r = 1 + .32 * math.sin(2 * th) + .16 * math.cos(3 * th + .6) + .08 * math.sin(5 * th + 1.2);
+      raw.add(Offset(r * math.cos(th) * 1.6, r * math.sin(th)));
     }
     final s0 = raw.first;
     final mPerDegLat = 111320.0, mPerDegLon = 111320.0 * math.cos(start.latitude * math.pi / 180);
@@ -224,30 +226,31 @@ class Recorder extends ChangeNotifier {
       for (final p in raw)
         LatLng(start.latitude + (p.dy - s0.dy) * scale / mPerDegLat, start.longitude + (p.dx - s0.dx) * scale / mPerDegLon)
     ];
-    final out = <(LatLng, double, double)>[];
+    final kap = List<double>.filled(n, 0), seg = List<double>.filled(n, 0), vmax = List<double>.filled(n, 0);
+    const maxLean = 50 * math.pi / 180;
     for (var i = 0; i < n; i++) {
-      final a = pts[(i - 3 + n) % n], b = pts[i], c = pts[(i + 3) % n];
-      final h1 = _bearing(a, b), h2 = _bearing(b, c);
-      final dh = ((h2 - h1 + 540) % 360) - 180;
+      final a = pts[(i - 4 + n) % n], b = pts[i], c = pts[(i + 4) % n];
+      final dh = ((_bearing(b, c) - _bearing(a, b) + 540) % 360) - 180;
       final ds = metersBetween(a, b) + metersBetween(b, c);
-      final kappa = (dh * math.pi / 180) / (ds == 0 ? 1 : ds); // 1/m, signed
-      // speed limited by max lean of 55°
-      final vMax = kappa.abs() < 1e-5 ? 260.0 : math.sqrt(9.81 * math.tan(55 * math.pi / 180) / kappa.abs()) * 3.6;
-      final v = vMax.clamp(55.0, _topSpeedFor(scale)).toDouble();
-      final leanDeg = math.atan(math.pow(v / 3.6, 2) * kappa / 9.81) * 180 / math.pi;
-      out.add((b, v, leanDeg.clamp(-60, 60).toDouble()));
+      kap[i] = (dh * math.pi / 180) / (ds == 0 ? 1 : ds);
+      seg[i] = metersBetween(pts[i], pts[(i + 1) % n]);
+      final lim = kap[i].abs() < 1e-6 ? 1e9 : math.sqrt(9.81 * math.tan(maxLean) / kap[i].abs());
+      vmax[i] = math.min(lim, topKmh / 3.6); // m/s
     }
-    // smooth target speeds (braking / accelerating zones)
-    for (var pass = 0; pass < 6; pass++) {
-      for (var i = 0; i < n; i++) {
-        final s = (out[(i - 1 + n) % n].$2 + out[i].$2 * 2 + out[(i + 1) % n].$2) / 4;
-        out[i] = (out[i].$1, s, out[i].$3);
+    // braking zones (backward) and acceleration zones (forward): v² ≤ v'² + 2·a·ds
+    final v = [...vmax];
+    for (var pass = 0; pass < 2; pass++) {
+      for (var k = n * 2; k > 0; k--) {
+        final i = k % n, nx = (i + 1) % n;
+        v[i] = math.min(v[i], math.sqrt(v[nx] * v[nx] + 2 * 9 * seg[i]));
+      }
+      for (var k = 1; k <= n * 2; k++) {
+        final i = k % n, pv = (i - 1 + n) % n;
+        v[i] = math.min(v[i], math.sqrt(v[pv] * v[pv] + 2 * 5 * seg[pv]));
       }
     }
-    return out;
+    return [for (var i = 0; i < n; i++) (pts[i], v[i] * 3.6, kap[i])];
   }
-
-  static double _topSpeedFor(double scale) => scale > 1000 ? 140 : 240;
 
   static double _bearing(LatLng a, LatLng b) {
     final p1 = a.latitudeInRad, p2 = b.latitudeInRad, dl = b.longitudeInRad - a.longitudeInRad;
