@@ -25,6 +25,8 @@ Documentación interactiva: http://localhost:8000/docs · Tests: `.venv\Scripts\
 
 ### Correos (verificación de cuenta y recuperación de contraseña)
 
+**Con Gmail, lo más fácil** es el asistente, que pide los datos, los guarda en `backend/.env` y prueba la conexión: `cd backend` y `.venv\Scripts\python configurar_correo.py`. Para hacerlo a mano:
+
 1. Copia `backend/.env.example` como `backend/.env`. Este archivo no se sube a GitHub.
 2. Rellena los datos SMTP de tu proveedor. Con **Gmail**:
    - `SMTP_HOST=smtp.gmail.com`, `SMTP_PORT=587`.
