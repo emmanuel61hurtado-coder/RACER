@@ -38,6 +38,10 @@ Documentación interactiva: http://localhost:8000/docs · Tests: `.venv\Scripts\
 
 Sin `SMTP_HOST` no se envía nada: los correos se guardan como `.eml` en `backend/data/outbox`, para hacer pruebas.
 
+## Publicar en un servidor
+
+RACER se despliega con Docker (`docker-compose.yaml`), por ejemplo en Coolify. Guía paso a paso: [docs/DESPLIEGUE.md](docs/DESPLIEGUE.md).
+
 ## App Flutter
 
 ```powershell
