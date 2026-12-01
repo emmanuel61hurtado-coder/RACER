@@ -1,0 +1,80 @@
+"""Asistente para configurar el envío de correos con Gmail.
+
+Uso (desde la carpeta backend):  .venv\\Scripts\\python configurar_correo.py
+
+Pide tu dirección y la contraseña de aplicación (oculta mientras escribes), las guarda en
+backend/.env (ignorado por git), prueba la conexión y, si quieres, envía un correo de prueba.
+"""
+from __future__ import annotations
+
+import getpass
+import sys
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+
+
+def update_env(path: Path, values: dict[str, str]) -> None:
+    """Replaces the given KEY=value lines (appending missing ones) and keeps everything else."""
+    lines = path.read_text(encoding="utf-8").splitlines() if path.exists() else []
+    pending = dict(values)
+    out = []
+    for line in lines:
+        key = line.split("=", 1)[0].strip()
+        if not line.lstrip().startswith("#") and "=" in line and key in values:
+            if key in pending:
+                out.append(f"{key}={pending.pop(key)}")
+            continue  # drop duplicated keys
+        out.append(line)
+    out += [f"{k}={v}" for k, v in pending.items()]
+    path.write_text("\n".join(out) + "\n", encoding="utf-8")
+
+
+def main() -> int:
+    print("\n=== RACER · Configurar correo con Gmail ===\n")
+    print("Necesitas una contraseña de aplicación: https://myaccount.google.com/apppasswords\n")
+    email = input("Tu dirección de Gmail: ").strip().lower()
+    if "@" not in email:
+        print("Esa dirección no es válida.")
+        return 1
+    password = getpass.getpass("Contraseña de aplicación (no se ve al escribir o pegar): ").replace(" ", "").strip()
+    if len(password) != 16:
+        print(f"Aviso: las contraseñas de aplicación de Google tienen 16 letras y esta tiene {len(password)}.")
+        if input("¿Guardarla igualmente? (s/n): ").strip().lower() != "s":
+            return 1
+
+    env = HERE / ".env"
+    if not env.exists() and (HERE / ".env.example").exists():
+        env.write_text((HERE / ".env.example").read_text(encoding="utf-8"), encoding="utf-8")
+    update_env(env, {
+        "SMTP_HOST": "smtp.gmail.com", "SMTP_PORT": "587", "SMTP_SECURITY": "starttls",
+        "SMTP_USER": email, "SMTP_PASSWORD": password, "MAIL_FROM": email,
+    })
+    print(f"\nGuardado en {env}")
+
+    sys.path.insert(0, str(HERE))
+    from app.core import mailer  # imported now so it reads the file just written
+
+    print("Probando la conexión con Gmail…")
+    status = mailer.check_connection()
+    if not status["ok"]:
+        print("\nNO se pudo conectar:", status["detail"])
+        print("Revisa que la verificación en dos pasos esté activada y que la contraseña sea la de aplicación.")
+        return 1
+    print("Conexión correcta.")
+
+    if input(f"\n¿Enviar un correo de prueba a {email}? (s/n): ").strip().lower() == "s":
+        try:
+            mailer.send(email, "Prueba de RACER", "El envío de correos de RACER funciona.",
+                        "<p>El envío de correos de <b>RACER</b> funciona.</p>")
+            print("Enviado. Revisa tu bandeja de entrada y la carpeta de spam.")
+        except mailer.MailError as e:
+            print(e)
+            return 1
+
+    print("\nÚltimo paso: reinicia el backend para que use la nueva configuración.")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
