@@ -37,8 +37,9 @@ class _LoginScreenState extends State<LoginScreen> {
         if (m == _Mode.reset) password.clear();
       });
 
-  Future<void> _run(Future<void> Function() action) async {
-    if (!form.currentState!.validate()) return;
+  /// [validate] is false for actions that do not use the form fields (resending a code).
+  Future<void> _run(Future<void> Function() action, {bool validate = true}) async {
+    if (validate && !form.currentState!.validate()) return;
     setState(() {
       busy = true;
       error = null;
@@ -91,7 +92,7 @@ class _LoginScreenState extends State<LoginScreen> {
             ? await Api.forgotPassword(email.text.trim())
             : await Api.resendCode(email.text.trim());
         setState(() => info = r['delivery'] == 'outbox' ? _notSent : 'Código reenviado a ${email.text.trim()}.');
-      });
+      }, validate: false);
 
   String get _title => switch (mode) {
         _Mode.login => 'Iniciar sesión',
