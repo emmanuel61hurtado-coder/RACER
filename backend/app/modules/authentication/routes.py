@@ -12,7 +12,7 @@ from pydantic import BaseModel, Field, field_validator
 
 from ...core import mailer
 from ...core.config import (AUTH_CODE_MAX_ATTEMPTS, AUTH_CODE_TTL_MIN, AUTH_RESEND_COOLDOWN_S,
-                            REQUIRE_EMAIL_VERIFICATION)
+                            REQUIRE_EMAIL_VERIFICATION, Mail)
 from ...core.deps import current_user
 from ...core.security import _secret, create_token, hash_password, verify_password
 from ...db import get_conn, setup_new_user
@@ -144,10 +144,10 @@ def resend(body: EmailIn):
     with get_conn() as c:
         row = c.execute("SELECT * FROM users WHERE email=?", (body.email,)).fetchone()
         if row is None or row["email_verified"]:
-            return {"ok": True}  # do not reveal whether the account exists
+            return {"ok": True, "delivery": Mail.mode()}  # do not reveal whether the account exists
         code = _new_code(c, row["id"], "verify")
     _send("verify", row["email"], row["name"], code)
-    return {"ok": True}
+    return {"ok": True, "delivery": Mail.mode()}
 
 
 @router.post("/login")
@@ -174,7 +174,7 @@ def forgot(body: EmailIn):
                 code = None  # cooldown: silently skip
     if row is not None and code:
         _send("reset", row["email"], row["name"], code)
-    return {"ok": True, "detail": "Si existe una cuenta con ese correo, recibirás un código"}
+    return {"ok": True, "detail": "Si existe una cuenta con ese correo, recibirás un código", "delivery": Mail.mode()}
 
 
 @router.post("/reset")

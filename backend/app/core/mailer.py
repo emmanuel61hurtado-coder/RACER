@@ -67,7 +67,7 @@ def send(to: str, subject: str, text: str, html: str) -> str:
 
 def check_connection() -> dict:
     """Connects and authenticates without sending anything (for the admin check endpoint)."""
-    if not Mail.enabled():
+    if not Mail.host:
         return {"mode": "outbox", "ok": True, "detail": f"Sin SMTP: los correos se guardan en {OUTBOX_DIR}"}
     missing = [k for k, v in (("SMTP_USER", Mail.user), ("SMTP_PASSWORD", Mail.password), ("MAIL_FROM", Mail.sender)) if not v]
     if missing:

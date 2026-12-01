@@ -5,6 +5,9 @@ import '../theme.dart';
 
 enum _Mode { login, register, verify, forgot, reset }
 
+const _notSent = 'El servidor aún no tiene configurado el correo, así que el código NO se envió: '
+    'quedó guardado en la carpeta backend/data/outbox del servidor.';
+
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
 
@@ -67,6 +70,8 @@ class _LoginScreenState extends State<LoginScreen> {
               await AppState.I.setSession(r);
             } else if (r['delivery'] == 'failed') {
               _go(_Mode.verify, message: 'Cuenta creada, pero no se pudo enviar el correo: ${r['detail']}. Pulsa "Reenviar código".');
+            } else if (r['delivery'] == 'outbox') {
+              _go(_Mode.verify, message: _notSent);
             } else {
               _go(_Mode.verify, message: 'Te enviamos un código de 6 dígitos a $e. Revisa también la carpeta de spam.');
             }
@@ -74,19 +79,18 @@ class _LoginScreenState extends State<LoginScreen> {
             await AppState.I.setSession(await Api.verifyEmail(e, code.text.trim()));
           case _Mode.forgot:
             final r = await Api.forgotPassword(e);
-            _go(_Mode.reset, message: '${r['detail']}. Introduce el código y tu nueva contraseña.');
+            _go(_Mode.reset,
+                message: r['delivery'] == 'outbox' ? _notSent : '${r['detail']}. Introduce el código y tu nueva contraseña.');
           case _Mode.reset:
             await AppState.I.setSession(await Api.resetPassword(e, code.text.trim(), password.text));
         }
       });
 
   Future<void> _resend() => _run(() async {
-        if (mode == _Mode.reset) {
-          await Api.forgotPassword(email.text.trim());
-        } else {
-          await Api.resendCode(email.text.trim());
-        }
-        setState(() => info = 'Código reenviado a ${email.text.trim()}.');
+        final r = mode == _Mode.reset
+            ? await Api.forgotPassword(email.text.trim())
+            : await Api.resendCode(email.text.trim());
+        setState(() => info = r['delivery'] == 'outbox' ? _notSent : 'Código reenviado a ${email.text.trim()}.');
       });
 
   String get _title => switch (mode) {

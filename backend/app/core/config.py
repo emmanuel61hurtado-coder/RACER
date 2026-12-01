@@ -48,7 +48,12 @@ class Mail:
 
     @classmethod
     def enabled(cls) -> bool:
-        return bool(cls.host)
+        # a user without password is an unfinished setup: keep using the outbox instead of failing
+        return bool(cls.host) and not (cls.user and not cls.password)
+
+    @classmethod
+    def mode(cls) -> str:
+        return "smtp" if cls.enabled() else "outbox"
 
 
 AUTH_CODE_TTL_MIN = 15

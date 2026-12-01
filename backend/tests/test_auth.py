@@ -46,6 +46,7 @@ def test_password_reset_flow_does_not_reveal_accounts():
         assert unknown.status_code == 200 and len(mailer.SENT) == n  # same answer, nothing sent
         known = c.post("/api/auth/forgot", json={"email": "olvido@test.com"})
         assert known.json() == unknown.json()
+        assert known.json()["delivery"] == "outbox"  # the app must not claim an email was sent
         code = last_code("olvido@test.com")
         r = c.post("/api/auth/reset", json={"email": "olvido@test.com", "code": code, "new_password": "nuevaclave2"})
         assert r.status_code == 200 and r.json()["token"]
@@ -55,6 +56,17 @@ def test_password_reset_flow_does_not_reveal_accounts():
         # a code cannot be reused
         again = c.post("/api/auth/reset", json={"email": "olvido@test.com", "code": code, "new_password": "otraclave33"})
         assert again.status_code == 400
+
+
+def test_unfinished_smtp_setup_keeps_outbox(monkeypatch):
+    from app.core.config import Mail
+    monkeypatch.setattr(Mail, "host", "smtp.gmail.com")
+    monkeypatch.setattr(Mail, "user", "yo@gmail.com")
+    monkeypatch.setattr(Mail, "password", "")
+    monkeypatch.setattr(Mail, "sender", "yo@gmail.com")
+    assert Mail.mode() == "outbox"
+    status = mailer.check_connection()
+    assert status["ok"] is False and "SMTP_PASSWORD" in status["detail"]
 
 
 def test_mail_status_reports_outbox_mode():
