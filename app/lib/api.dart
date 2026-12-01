@@ -28,7 +28,13 @@ class AppState extends ChangeNotifier {
 
   bool get imperial => profile['units'] == 'imperial';
 
+  /// Set at build time: `--dart-define=RACER_API_URL=https://mi-servidor` (apps) or
+  /// `=same-origin` (web served together with the API, as in the Docker deployment).
+  static const _buildUrl = String.fromEnvironment('RACER_API_URL');
+
   static String _defaultUrl() {
+    if (_buildUrl == 'same-origin' && kIsWeb) return Uri.base.origin;
+    if (_buildUrl.isNotEmpty && _buildUrl != 'same-origin') return _buildUrl;
     if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) return 'http://10.0.2.2:8000';
     return 'http://localhost:8000';
   }

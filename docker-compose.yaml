@@ -1,0 +1,32 @@
+# Despliegue de RACER (Coolify o cualquier servidor con Docker).
+# Solo el servicio "web" se publica: sirve la app y reenvía /api al backend.
+# En Coolify, asigna el dominio al servicio "web" (puerto 80). Guía: docs/DESPLIEGUE.md
+services:
+  backend:
+    build: ./backend
+    restart: unless-stopped
+    environment:
+      RACER_SECRET: ${RACER_SECRET:-}
+      REQUIRE_EMAIL_VERIFICATION: ${REQUIRE_EMAIL_VERIFICATION:-true}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_SECURITY: ${SMTP_SECURITY:-starttls}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      MAIL_FROM: ${MAIL_FROM:-}
+      MAIL_FROM_NAME: ${MAIL_FROM_NAME:-RACER}
+    volumes:
+      - racer-data:/data
+    expose:
+      - "8000"
+
+  web:
+    build: ./app
+    restart: unless-stopped
+    depends_on:
+      - backend
+    expose:
+      - "80"
+
+volumes:
+  racer-data:
