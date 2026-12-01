@@ -6,16 +6,10 @@ real recordings with reference RPM (see /api/engine/validation).
 """
 import io
 import json
-import os
-import tempfile
 
 import numpy as np
 from scipy import signal
 from scipy.io import wavfile
-
-_tmp = tempfile.mkdtemp()
-os.environ["RACER_DB"] = os.path.join(_tmp, "engine.db")
-os.environ["RACER_DATA"] = _tmp
 
 from fastapi.testclient import TestClient  # noqa: E402
 
@@ -97,8 +91,8 @@ def test_without_profile_no_rpm_is_given():
 
 # ------------------------------------------------------------------ API
 def _login(c, email):
-    tok = c.post("/api/auth/register", json={"email": email, "password": "secreto123"}).json()["token"]
-    return {"Authorization": f"Bearer {tok}"}
+    from helpers import signup
+    return signup(c, email)
 
 
 def test_engine_api_flow():
