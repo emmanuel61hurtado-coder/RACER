@@ -88,9 +88,11 @@ def check_connection() -> dict:
 
 # ------------------------------------------------------------------ templates
 def _layout(title: str, body_html: str) -> str:
-    return f"""<!doctype html><html><body style="margin:0;background:#0A0A0B;font-family:Arial,Helvetica,sans-serif;color:#ffffff">
-<table width="100%" cellpadding="0" cellspacing="0" style="background:#0A0A0B;padding:24px 0"><tr><td align="center">
-<table width="480" cellpadding="0" cellspacing="0" style="max-width:480px;background:#151517;border:1px solid #2C2C31;border-radius:14px">
+    return f"""<!doctype html><html lang="es"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"></head>
+<body style="margin:0;background:#0A0A0B;font-family:Arial,Helvetica,sans-serif;color:#ffffff">
+<table width="100%" cellpadding="0" cellspacing="0" style="background:#0A0A0B"><tr><td align="center" style="padding:24px 12px">
+<table width="100%" cellpadding="0" cellspacing="0" style="width:100%;max-width:480px;text-align:left;background:#151517;border:1px solid #2C2C31;border-radius:14px">
 <tr><td style="padding:24px 28px 8px">
 <span style="background:#E10600;color:#fff;font-weight:900;font-style:italic;padding:2px 8px;border-radius:4px">R</span>
 <span style="font-weight:900;font-style:italic;font-size:20px;letter-spacing:1px;margin-left:6px">RACER</span></td></tr>
