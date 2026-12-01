@@ -8,6 +8,8 @@ services:
     environment:
       RACER_SECRET: ${RACER_SECRET:-}
       REQUIRE_EMAIL_VERIFICATION: ${REQUIRE_EMAIL_VERIFICATION:-true}
+      # the web app is served from the same address as the API, so no other website needs access
+      RACER_CORS_ORIGINS: ${RACER_CORS_ORIGINS:-}
       SMTP_HOST: ${SMTP_HOST:-}
       SMTP_PORT: ${SMTP_PORT:-587}
       SMTP_SECURITY: ${SMTP_SECURITY:-starttls}
