@@ -1,6 +1,7 @@
 """RACER API: rides, garage, circuits, stats and exports (+ auth and Engine Intelligence modules)."""
 from __future__ import annotations
 
+import os
 from contextlib import asynccontextmanager
 from datetime import datetime
 from typing import Literal, Optional
@@ -24,8 +25,10 @@ async def lifespan(_: FastAPI):
 
 
 app = FastAPI(title="RACER API", version="2.0.0", lifespan=lifespan)
+# RACER_CORS_ORIGINS: comma-separated origins; unset = any (local development); empty = none
+CORS_ORIGINS = [o.strip() for o in os.environ.get("RACER_CORS_ORIGINS", "*").split(",") if o.strip()]
 app.add_middleware(
-    CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"],
+    CORSMiddleware, allow_origins=CORS_ORIGINS, allow_methods=["*"], allow_headers=["*"],
     expose_headers=["Content-Disposition"],
 )
 app.include_router(auth_router)
