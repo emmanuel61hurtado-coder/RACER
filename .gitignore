@@ -10,3 +10,7 @@ backend/*.db
 
 # Engine Intelligence data (audio, secret key)
 backend/data/
+
+# Credenciales locales (SMTP, clave secreta)
+backend/.env
+.env
