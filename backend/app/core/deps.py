@@ -4,18 +4,21 @@ from typing import Optional
 from fastapi import Header, HTTPException, Query, status
 
 from ..db import get_conn
-from .security import read_token
+from .security import read_claims
 
 
 def _user_from_token(token: Optional[str]) -> dict:
-    uid = read_token(token) if token else None
-    if uid is None:
+    claims = read_claims(token) if token else None
+    if claims is None:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Sesión no válida o caducada",
                             headers={"WWW-Authenticate": "Bearer"})
     with get_conn() as c:
-        row = c.execute("SELECT id, email, name FROM users WHERE id=?", (uid,)).fetchone()
+        row = c.execute("SELECT id, email, name, token_version FROM users WHERE id=?", (claims[0],)).fetchone()
     if row is None:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Usuario no encontrado")
+    if row["token_version"] != claims[1]:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "La sesión se cerró porque cambió la contraseña")
+    row = {k: row[k] for k in ("id", "email", "name")}
     return dict(row)
 
 

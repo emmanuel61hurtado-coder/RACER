@@ -47,9 +47,15 @@ def test_password_reset_flow_does_not_reveal_accounts():
         known = c.post("/api/auth/forgot", json={"email": "olvido@test.com"})
         assert known.json() == unknown.json()
         assert known.json()["delivery"] == "outbox"  # the app must not claim an email was sent
+        old_session = {"Authorization": "Bearer " + c.post(
+            "/api/auth/login", json={"email": "olvido@test.com", "password": "viejaclave1"}).json()["token"]}
+        assert c.get("/api/profile", headers=old_session).status_code == 200
         code = last_code("olvido@test.com")
         r = c.post("/api/auth/reset", json={"email": "olvido@test.com", "code": code, "new_password": "nuevaclave2"})
         assert r.status_code == 200 and r.json()["token"]
+        # recovery signs out every session opened with the old password; the new one works
+        assert c.get("/api/profile", headers=old_session).status_code == 401
+        assert c.get("/api/profile", headers={"Authorization": "Bearer " + r.json()["token"]}).status_code == 200
         assert "cambiado" in mailer.SENT[-1]["Subject"]
         assert c.post("/api/auth/login", json={"email": "olvido@test.com", "password": "viejaclave1"}).status_code == 401
         assert c.post("/api/auth/login", json={"email": "olvido@test.com", "password": "nuevaclave2"}).status_code == 200

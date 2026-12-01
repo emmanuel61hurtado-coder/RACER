@@ -94,7 +94,8 @@ CREATE TABLE IF NOT EXISTS users (
     units TEXT NOT NULL DEFAULT 'metric',
     auto_pause INTEGER NOT NULL DEFAULT 1,
     voice_feedback INTEGER NOT NULL DEFAULT 0,
-    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    token_version INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE TABLE IF NOT EXISTS auth_codes (
@@ -237,6 +238,8 @@ def init_db() -> None:
             _add_column(conn, table, "user_id", "INTEGER REFERENCES users(id) ON DELETE CASCADE")
         # accounts created before email verification existed stay usable
         cols = {r["name"] for r in conn.execute("PRAGMA table_info(users)")}
+        if "token_version" not in cols:
+            conn.execute("ALTER TABLE users ADD COLUMN token_version INTEGER NOT NULL DEFAULT 0")
         if "email_verified" not in cols:
             conn.execute("ALTER TABLE users ADD COLUMN email_verified INTEGER NOT NULL DEFAULT 0")
             conn.execute("UPDATE users SET email_verified=1")

@@ -100,7 +100,7 @@ def _send(kind: str, to: str, name: str, code: str | None = None) -> str:
 
 
 def _session(user: dict) -> dict:
-    return {"token": create_token(user["id"]), "token_type": "bearer",
+    return {"token": create_token(user["id"], user.get("token_version", 0)), "token_type": "bearer",
             "user": {"id": user["id"], "email": user["email"], "name": user["name"]}}
 
 
@@ -185,8 +185,10 @@ def reset(body: ResetIn, background: BackgroundTasks):
             raise HTTPException(400, "Código incorrecto o caducado")
         _check_code(c, row["id"], "reset", body.code)
         # proving access to the mailbox also verifies it
-        c.execute("UPDATE users SET password_hash=?, email_verified=1 WHERE id=?",
+        # a new token version signs out every session opened with the old password
+        c.execute("UPDATE users SET password_hash=?, email_verified=1, token_version=token_version+1 WHERE id=?",
                   (hash_password(body.new_password), row["id"]))
+        row = c.execute("SELECT * FROM users WHERE id=?", (row["id"],)).fetchone()
     background.add_task(_notify_changed, row["email"], row["name"])
     return _session(dict(row))
 
