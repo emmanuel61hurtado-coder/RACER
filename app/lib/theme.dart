@@ -65,7 +65,8 @@ ThemeData buildTheme() {
       ),
       labelTextStyle: WidgetStateProperty.resolveWith(
         (s) => TextStyle(
-          fontSize: 11,
+          fontSize: 10,
+          letterSpacing: -.2,
           fontWeight: FontWeight.w700,
           color: s.contains(WidgetState.selected) ? Colors.white : RC.muted,
         ),

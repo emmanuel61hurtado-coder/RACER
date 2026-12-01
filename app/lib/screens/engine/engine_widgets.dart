@@ -141,7 +141,6 @@ class _GaugePainter extends CustomPainter {
             ..strokeWidth = 4
             ..strokeCap = StrokeCap.round);
     }
-    canvas.drawCircle(c + Offset(0, r * .98), 0, Paint()..color = accent);
   }
 
   @override
@@ -285,7 +284,9 @@ class _SpectrumPainter extends CustomPainter {
         ..strokeWidth = 1;
       for (var k = 1; baseHz! * k <= fmax; k++) {
         canvas.drawLine(Offset(x(baseHz! * k), 4), Offset(x(baseHz! * k), 4 + h), hp);
-        if (k <= 6) _label(canvas, 'H$k', Offset(x(baseHz! * k) + 2, 4), color: RC.yellow);
+        final spacing = x(baseHz!) - x(0);
+        final every = (22 / spacing).ceil().clamp(1, 100);
+        if (k % every == 0 || k == 1) _label(canvas, 'H$k', Offset(x(baseHz! * k) + 2, 4), color: RC.yellow);
       }
     }
     void line(List<List<double>> p, Color color, {bool fill = false}) {
