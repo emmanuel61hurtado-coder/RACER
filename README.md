@@ -47,3 +47,18 @@ Sin GPS (escritorio/web) activa **Modo demo** en la pantalla principal para simu
 - Garaje con varias motos (reordenables), neumáticos y presiones de carretera/pista
 - Estadísticas totales, por modo, por mes, por moto y récords por circuito
 - Exportación GPX, KML y CSV
+- Cuentas de usuario: registro, inicio de sesión y datos separados por usuario. La primera cuenta que se registra hereda las motos y recorridos creados antes de existir el login.
+
+## Engine Intelligence
+
+Estimación de RPM a partir del sonido del motor, con la vibración como apoyo. Pestaña **Engine**:
+
+- **En vivo:** tacómetro, confianza, calidad de señal, estabilidad, frecuencia identificada y estado de la estimación.
+- **Espectro:** FFT, espectrograma dinámico, picos y armónicos.
+- **Vibración:** aceleración en 3 ejes, frecuencias, patrones, anomalías e historial.
+- **Perfil motor:** cilindros, arquitectura, ciclo, orden e intervalos de encendido, rango de RPM, escape y referencia acústica.
+- **Comparar:** sesiones de análisis.
+- **Informes:** informe técnico imprimible.
+- **Validación:** precisión medida con RPM de referencia.
+
+Úsalo con la moto detenida. Si la señal no permite una estimación fiable, muestra "No disponible" en vez de un número. **La precisión con motores reales todavía no está validada.** Detalles técnicos, API y cómo validar: [docs/ENGINE.md](docs/ENGINE.md). Variables de entorno: [backend/.env.example](backend/.env.example).
