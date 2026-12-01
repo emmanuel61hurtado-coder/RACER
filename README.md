@@ -34,6 +34,8 @@ Documentación interactiva: http://localhost:8000/docs · Tests: `.venv\Scripts\
    - `SMTP_PASSWORD`: una **contraseña de aplicación**. Se crea en *Cuenta de Google → Seguridad → Verificación en dos pasos → Contraseñas de aplicaciones*.
 3. Reinicia el backend. Para comprobar la conexión sin enviar nada, inicia sesión y abre `GET /api/auth/mail-status` desde http://localhost:8000/docs.
 
+`tests/test_smtp.py` prueba el envío completo (cifrado y usuario) contra un servidor de correo local, sin salir a internet.
+
 Sin `SMTP_HOST` no se envía nada: los correos se guardan como `.eml` en `backend/data/outbox`, para hacer pruebas.
 
 ## App Flutter
