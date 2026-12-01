@@ -30,10 +30,21 @@ def update_env(path: Path, values: dict[str, str]) -> None:
     path.write_text("\n".join(out) + "\n", encoding="utf-8")
 
 
+def read_env(path: Path, key: str) -> str:
+    if path.exists():
+        for line in path.read_text(encoding="utf-8").splitlines():
+            if line.startswith(f"{key}="):
+                return line.split("=", 1)[1].strip()
+    return ""
+
+
 def main() -> int:
     print("\n=== RACER · Configurar correo con Gmail ===\n")
     print("Necesitas una contraseña de aplicación: https://myaccount.google.com/apppasswords\n")
-    email = input("Tu dirección de Gmail: ").strip().lower()
+    env = HERE / ".env"
+    current = read_env(env, "SMTP_USER")
+    prompt = f"Tu dirección de Gmail [Enter = {current}]: " if current else "Tu dirección de Gmail: "
+    email = (input(prompt).strip() or current).lower()
     if "@" not in email:
         print("Esa dirección no es válida.")
         return 1
@@ -43,7 +54,6 @@ def main() -> int:
         if input("¿Guardarla igualmente? (s/n): ").strip().lower() != "s":
             return 1
 
-    env = HERE / ".env"
     if not env.exists() and (HERE / ".env.example").exists():
         env.write_text((HERE / ".env.example").read_text(encoding="utf-8"), encoding="utf-8")
     update_env(env, {
