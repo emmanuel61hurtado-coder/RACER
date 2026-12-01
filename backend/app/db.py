@@ -97,6 +97,18 @@ CREATE TABLE IF NOT EXISTS users (
     created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
+CREATE TABLE IF NOT EXISTS auth_codes (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    purpose TEXT NOT NULL CHECK (purpose IN ('verify', 'reset')),
+    code_hash TEXT NOT NULL,
+    created_at REAL NOT NULL,
+    expires_at REAL NOT NULL,
+    attempts INTEGER NOT NULL DEFAULT 0,
+    used INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_auth_codes_user ON auth_codes(user_id, purpose);
+
 -- Engine Intelligence ------------------------------------------------------
 CREATE TABLE IF NOT EXISTS engine_profiles (
     bike_id INTEGER PRIMARY KEY REFERENCES bikes(id) ON DELETE CASCADE,
@@ -223,6 +235,11 @@ def init_db() -> None:
         # multi-user migration: rows created before login existed have user_id NULL
         for table in ("bikes", "circuits", "rides"):
             _add_column(conn, table, "user_id", "INTEGER REFERENCES users(id) ON DELETE CASCADE")
+        # accounts created before email verification existed stay usable
+        cols = {r["name"] for r in conn.execute("PRAGMA table_info(users)")}
+        if "email_verified" not in cols:
+            conn.execute("ALTER TABLE users ADD COLUMN email_verified INTEGER NOT NULL DEFAULT 0")
+            conn.execute("UPDATE users SET email_verified=1")
         if conn.execute("SELECT COUNT(*) FROM circuits").fetchone()[0] == 0:
             conn.executemany(
                 "INSERT INTO circuits (name, country, length_m, finish_lat, finish_lon) VALUES (?,?,?,?,?)",
