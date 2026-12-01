@@ -69,6 +69,9 @@ def check_connection() -> dict:
     """Connects and authenticates without sending anything (for the admin check endpoint)."""
     if not Mail.enabled():
         return {"mode": "outbox", "ok": True, "detail": f"Sin SMTP: los correos se guardan en {OUTBOX_DIR}"}
+    missing = [k for k, v in (("SMTP_USER", Mail.user), ("SMTP_PASSWORD", Mail.password), ("MAIL_FROM", Mail.sender)) if not v]
+    if missing:
+        return {"mode": "smtp", "ok": False, "detail": "Faltan en backend/.env: " + ", ".join(missing)}
     try:
         ctx = ssl.create_default_context()
         server = (smtplib.SMTP_SSL(Mail.host, Mail.port, timeout=Mail.timeout, context=ctx)
