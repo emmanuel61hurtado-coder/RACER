@@ -23,6 +23,17 @@ python -m venv .venv
 
 Documentación interactiva: http://localhost:8000/docs · Tests: `.venv\Scripts\python -m pytest tests`
 
+### Correos (verificación de cuenta y recuperación de contraseña)
+
+1. Copia `backend/.env.example` como `backend/.env`. Este archivo no se sube a GitHub.
+2. Rellena los datos SMTP de tu proveedor. Con **Gmail**:
+   - `SMTP_HOST=smtp.gmail.com`, `SMTP_PORT=587`.
+   - `SMTP_USER` y `MAIL_FROM`: tu dirección de Gmail.
+   - `SMTP_PASSWORD`: una **contraseña de aplicación**. Se crea en *Cuenta de Google → Seguridad → Verificación en dos pasos → Contraseñas de aplicaciones*.
+3. Reinicia el backend. Para comprobar la conexión sin enviar nada, inicia sesión y abre `GET /api/auth/mail-status` desde http://localhost:8000/docs.
+
+Sin `SMTP_HOST` no se envía nada: los correos se guardan como `.eml` en `backend/data/outbox`, para hacer pruebas.
+
 ## App Flutter
 
 ```powershell
