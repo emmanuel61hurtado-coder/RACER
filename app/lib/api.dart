@@ -140,6 +140,12 @@ class Api {
       await post('/api/auth/login', {'email': email, 'password': password}) as Json;
   static Future<Json> register(String name, String email, String password) async =>
       await post('/api/auth/register', {'name': name, 'email': email, 'password': password}) as Json;
+  static Future<Json> verifyEmail(String email, String code) async =>
+      await post('/api/auth/verify', {'email': email, 'code': code}) as Json;
+  static Future<void> resendCode(String email) => post('/api/auth/resend', {'email': email});
+  static Future<Json> forgotPassword(String email) async => await post('/api/auth/forgot', {'email': email}) as Json;
+  static Future<Json> resetPassword(String email, String code, String newPassword) async =>
+      await post('/api/auth/reset', {'email': email, 'code': code, 'new_password': newPassword}) as Json;
 
   // profile
   static Future<Json> getProfile() async => await get('/api/profile') as Json;
