@@ -8,6 +8,7 @@ backend/.env (ignorado por git), prueba la conexión y, si quieres, envía un co
 from __future__ import annotations
 
 import getpass
+import re
 import sys
 from pathlib import Path
 
@@ -38,21 +39,64 @@ def read_env(path: Path, key: str) -> str:
     return ""
 
 
+APP_PASSWORD_SHAPE = re.compile(r"^[a-z]{4}( ?[a-z]{4}){3}$")
+
+
+def normalize_address(text: str, default: str = "") -> tuple[str | None, str]:
+    """Returns (address, problem). A name without @ is completed with @gmail.com."""
+    text = text.strip().lower() or default
+    if not text:
+        return None, "Escribe tu dirección de Gmail."
+    if "@" not in text:
+        if APP_PASSWORD_SHAPE.match(text):
+            return None, ("Eso parece una contraseña de aplicación, no una dirección. "
+                          "Escribe tu correo, por ejemplo nombre@gmail.com.")
+        text += "@gmail.com"
+    user, _, domain = text.partition("@")
+    if not user or "." not in domain or " " in text:
+        return None, "Esa dirección no es válida."
+    return text, ""
+
+
+def ask_address(current: str) -> str | None:
+    prompt = f"Tu dirección de Gmail [Enter = {current}]: " if current else "Tu dirección de Gmail: "
+    for _ in range(3):
+        typed = input(prompt)
+        address, problem = normalize_address(typed, current)
+        if address:
+            if "@" not in typed.strip() and typed.strip():
+                print(f"Usaré {address}")
+            return address
+        print(problem)
+    return None
+
+
+def ask_password() -> str | None:
+    for _ in range(3):
+        password = getpass.getpass("Contraseña de aplicación (no se ve al escribir o pegar): ").replace(" ", "").strip()
+        if not password:
+            print("No se recibió nada. Pega la contraseña de 16 letras y pulsa Enter.")
+            continue
+        if len(password) != 16:
+            print(f"Las contraseñas de aplicación de Google tienen 16 letras y esta tiene {len(password)}.")
+            if input("¿Guardarla igualmente? (s/n): ").strip().lower() != "s":
+                continue
+        return password
+    return None
+
+
 def main() -> int:
     print("\n=== RACER · Configurar correo con Gmail ===\n")
     print("Necesitas una contraseña de aplicación: https://myaccount.google.com/apppasswords\n")
     env = HERE / ".env"
-    current = read_env(env, "SMTP_USER")
-    prompt = f"Tu dirección de Gmail [Enter = {current}]: " if current else "Tu dirección de Gmail: "
-    email = (input(prompt).strip() or current).lower()
-    if "@" not in email:
-        print("Esa dirección no es válida.")
+    email = ask_address(read_env(env, "SMTP_USER"))
+    if not email:
+        print("No se pudo leer una dirección válida. Vuelve a ejecutar el asistente.")
         return 1
-    password = getpass.getpass("Contraseña de aplicación (no se ve al escribir o pegar): ").replace(" ", "").strip()
-    if len(password) != 16:
-        print(f"Aviso: las contraseñas de aplicación de Google tienen 16 letras y esta tiene {len(password)}.")
-        if input("¿Guardarla igualmente? (s/n): ").strip().lower() != "s":
-            return 1
+    password = ask_password()
+    if not password:
+        print("No se guardó ninguna contraseña. Vuelve a ejecutar el asistente.")
+        return 1
 
     if not env.exists() and (HERE / ".env.example").exists():
         env.write_text((HERE / ".env.example").read_text(encoding="utf-8"), encoding="utf-8")
