@@ -472,7 +472,17 @@ class _ValidationTabState extends State<ValidationTab> {
               const SectionHeader('Resultado'),
               Panel(child: Text('${metrics['statement']}', style: const TextStyle(fontSize: 12))),
               const SizedBox(height: 10),
-              _MetricsGrid(m: metrics['overall'] as Json),
+              if (metrics['dataset']['enough_data'] == true)
+                _MetricsGrid(m: metrics['overall'] as Json)
+              else
+                Theme(
+                  data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+                  child: ExpansionTile(
+                    tilePadding: EdgeInsets.zero,
+                    title: const Text('Ver datos provisionales (no concluyentes)', style: TextStyle(color: RC.muted, fontSize: 13)),
+                    children: [Opacity(opacity: .6, child: _MetricsGrid(m: metrics['overall'] as Json))],
+                  ),
+                ),
               Text('Ejecutada ${fmtDate(latest!['created_at'] as String?)} · ${latest['algorithm_version']}',
                   style: const TextStyle(color: RC.muted, fontSize: 11)),
               for (final g in (metrics['groups'] as Json).entries) ...[
