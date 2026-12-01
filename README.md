@@ -62,7 +62,7 @@ Sin GPS (escritorio/web) activa **Modo demo** en la pantalla principal para simu
 - Garaje con varias motos (reordenables), neumáticos y presiones de carretera/pista
 - Estadísticas totales, por modo, por mes, por moto y récords por circuito
 - Exportación GPX, KML y CSV
-- Cuentas de usuario: registro, inicio de sesión y datos separados por usuario. La primera cuenta que se registra hereda las motos y recorridos creados antes de existir el login.
+- Cuentas de usuario: registro, inicio de sesión y datos separados por usuario. Verificación del correo y recuperación de contraseña con un código de 6 dígitos enviado por correo (caduca a los 15 minutos, 5 intentos, y al cambiar la contraseña se cierran todas las sesiones abiertas). La primera cuenta que se registra hereda las motos y recorridos creados antes de existir el login.
 
 ## Engine Intelligence
 
