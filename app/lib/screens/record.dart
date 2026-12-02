@@ -260,7 +260,7 @@ class _RecordScreenState extends State<RecordScreen> {
           options: MapOptions(initialCenter: center, initialZoom: widget.mode == 'road' ? 14 : 16),
           children: [
             darkTileLayer(),
-            PolylineLayer(polylines: speedPolylines(pts)),
+            PolylineLayer(polylines: trackPolylines(pts)),
             MarkerLayer(markers: [
               if (rec.finish != null) dotMarker(rec.finish!, Colors.black, icon: Icons.sports_score),
               if (rec.track.isNotEmpty) dotMarker(rec.track.last.pos, RC.red, icon: Icons.navigation),

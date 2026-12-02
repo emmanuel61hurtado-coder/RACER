@@ -5,6 +5,7 @@ import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart' hide Path;
 
 import 'api.dart';
+import 'format.dart';
 import 'theme.dart';
 
 // ------------------------------------------------------------------ basics
@@ -448,18 +449,23 @@ TileLayer darkTileLayer() => TileLayer(
       tileBuilder: darkModeTileBuilder,
     );
 
-/// Track drawn in segments colored by speed.
-List<Polyline> speedPolylines(List<Json> pts, {double width = 4}) {
+enum TrackColor { speed, lean }
+
+double _maxAbs(List<Json> pts, String key) => pts.map((p) => ((p[key] ?? 0) as num).toDouble().abs()).reduce(math.max);
+
+/// Track drawn in segments colored by speed or by lean angle.
+List<Polyline> trackPolylines(List<Json> pts, {double width = 4, TrackColor by = TrackColor.speed}) {
   if (pts.length < 2) return [];
-  final maxV = pts.map((p) => ((p['speed'] ?? 0) as num).toDouble()).reduce(math.max);
+  final key = by == TrackColor.speed ? 'speed' : 'lean';
+  final top = _maxAbs(pts, key);
   final out = <Polyline>[];
   const chunk = 4;
   for (var i = 0; i < pts.length - 1; i += chunk) {
     final seg = pts.sublist(i, math.min(i + chunk + 1, pts.length));
-    final v = ((seg[seg.length ~/ 2]['speed'] ?? 0) as num).toDouble();
+    final v = ((seg[seg.length ~/ 2][key] ?? 0) as num).toDouble();
     out.add(Polyline(
       points: [for (final p in seg) LatLng((p['lat'] as num).toDouble(), (p['lon'] as num).toDouble())],
-      color: RC.speedColor(v, maxV),
+      color: by == TrackColor.speed ? RC.speedColor(v, top) : RC.leanColor(v, top),
       strokeWidth: width,
     ));
   }
@@ -527,22 +533,72 @@ class RideMap extends StatelessWidget {
   final LatLng? finish;
   final double height;
   final bool interactive;
-  const RideMap({super.key, required this.points, this.finish, this.height = 260, this.interactive = true});
+  final TrackColor colorBy;
+  final bool peaks; // mark where the maximum speed and lean angles happened
+  const RideMap({
+    super.key,
+    required this.points,
+    this.finish,
+    this.height = 260,
+    this.interactive = true,
+    this.colorBy = TrackColor.speed,
+    this.peaks = false,
+  });
+
+  static LatLng _ll(Json p) => LatLng((p['lat'] as num).toDouble(), (p['lon'] as num).toDouble());
+
+  List<Marker> _peak(String key, int sign, Color color, IconData icon, String Function(double) label) {
+    Json? best;
+    var top = 0.0;
+    for (final p in points) {
+      final v = ((p[key] ?? 0) as num).toDouble() * sign;
+      if (v > top) {
+        top = v;
+        best = p;
+      }
+    }
+    if (best == null) return const [];
+    return [
+      Marker(
+        point: _ll(best),
+        width: 84,
+        height: 24,
+        alignment: Alignment.topCenter,
+        child: Container(
+          decoration: BoxDecoration(
+            color: Colors.black.withValues(alpha: .8),
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: color, width: 1.5),
+          ),
+          child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+            Icon(icon, size: 13, color: color),
+            const SizedBox(width: 3),
+            Text(label(top), style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w800)),
+          ]),
+        ),
+      ),
+    ];
+  }
 
   @override
   Widget build(BuildContext context) {
-    final ll = [for (final p in points) LatLng((p['lat'] as num).toDouble(), (p['lon'] as num).toDouble())];
+    final ll = [for (final p in points) _ll(p)];
     return FittedMap(
       fit: ll,
       height: height,
       interactive: interactive,
       layers: [
-        PolylineLayer(polylines: speedPolylines(points)),
+        PolylineLayer(polylines: trackPolylines(points, by: colorBy)),
         if (ll.isNotEmpty)
           MarkerLayer(markers: [
             dotMarker(ll.first, RC.green, icon: Icons.play_arrow),
             dotMarker(ll.last, RC.red, icon: Icons.stop),
             if (finish != null) dotMarker(finish!, Colors.black, icon: Icons.sports_score),
+            if (peaks) ...[
+              ..._peak('speed', 1, RC.yellow, Icons.speed, (v) => fmtSpeed(v)),
+              ..._peak('lean', -1, RC.blue, Icons.rotate_left, (v) => fmtLean(v)),
+              ..._peak('lean', 1, RC.red, Icons.rotate_right, (v) => fmtLean(v)),
+            ],
           ]),
       ],
     );

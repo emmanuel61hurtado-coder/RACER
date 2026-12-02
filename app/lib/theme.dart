@@ -21,6 +21,12 @@ class RC {
     if (t < 0.5) return Color.lerp(green, yellow, t * 2)!;
     return Color.lerp(yellow, red, (t - 0.5) * 2)!;
   }
+
+  /// Left = blue, upright = grey, right = red; stronger with the angle.
+  static Color leanColor(double deg, double max) {
+    final t = max <= 0 ? 0.0 : (deg.abs() / max).clamp(0.0, 1.0);
+    return Color.lerp(const Color(0xFF6E6E76), deg < 0 ? blue : red, t)!;
+  }
 }
 
 ThemeData buildTheme() {

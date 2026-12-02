@@ -37,6 +37,7 @@ class RideDetailScreen extends StatefulWidget {
 class _RideDetailScreenState extends State<RideDetailScreen> {
   Key _key = UniqueKey();
   Json? _ride;
+  TrackColor _colorBy = TrackColor.speed;
 
   void _reload() => setState(() => _key = UniqueKey());
 
@@ -98,9 +99,21 @@ class _RideDetailScreenState extends State<RideDetailScreen> {
         Text(r['notes'] as String, style: const TextStyle(fontStyle: FontStyle.italic)),
       ],
       const SizedBox(height: 14),
-      RideMap(points: pts, finish: finish),
+      SegmentedButton<TrackColor>(
+        segments: const [
+          ButtonSegment(value: TrackColor.speed, icon: Icon(Icons.speed), label: Text('Velocidad')),
+          ButtonSegment(value: TrackColor.lean, icon: Icon(Icons.screen_rotation_alt), label: Text('Inclinación')),
+        ],
+        selected: {_colorBy},
+        onSelectionChanged: (s) => setState(() => _colorBy = s.first),
+      ),
+      const SizedBox(height: 10),
+      Stack(children: [
+        RideMap(points: pts, finish: finish, height: 320, colorBy: _colorBy, peaks: true),
+        if (pts.isNotEmpty) Positioned(left: 8, right: 8, bottom: 8, child: IgnorePointer(child: _mapValues(r))),
+      ]),
       const SizedBox(height: 6),
-      _speedLegend(r),
+      _colorBy == TrackColor.speed ? _speedLegend(r) : _leanLegend(r),
       const SectionHeader('Resumen'),
       TileGrid([
         StatTile('Distancia', fmtDist(r['distance_m'], unit: false, digits: 2), unit: distUnit(), icon: Icons.route),
@@ -116,7 +129,26 @@ class _RideDetailScreenState extends State<RideDetailScreen> {
           unit: r['max_alt'] == null ? null : 'm',
           icon: Icons.terrain,
         ),
+        StatTile('Altitud máx.', fmtAlt(r['max_alt']), icon: Icons.landscape),
+        StatTile('Altitud mín.', fmtAlt(r['min_alt']), icon: Icons.south),
       ]),
+      const SectionHeader('Aceleración máxima'),
+      TileGrid([
+        StatTile('Aceleración', fmtG(r['max_accel']), icon: Icons.trending_up),
+        StatTile('Frenada', fmtG(r['max_brake']), icon: Icons.trending_down),
+        StatTile('Lateral izq.', fmtG(r['max_lat_left']), icon: Icons.west),
+        StatTile('Lateral der.', fmtG(r['max_lat_right']), icon: Icons.east),
+        StatTile('Vertical', fmtG(r['max_vert']), icon: Icons.height),
+      ]),
+      const SizedBox(height: 6),
+      Text(
+        switch (r['acc_source']) {
+          'sensor' => 'Medida con el acelerómetro del teléfono.',
+          'mixed' => 'Parte medida con el acelerómetro y parte estimada con el GPS.',
+          _ => 'Estimada con el GPS. El eje vertical necesita el acelerómetro del teléfono.',
+        },
+        style: const TextStyle(color: RC.muted, fontSize: 11),
+      ),
       if (pts.length > 1) ...[
         const SectionHeader('Velocidad'),
         _chartCard(LineChart(
@@ -135,6 +167,26 @@ class _RideDetailScreenState extends State<RideDetailScreen> {
             xLabel: (v) => '${v.toStringAsFixed(1)} ${distUnit()}',
           ),
         ])),
+        if (pts.any((p) => p['alt'] != null)) ...[
+          const SectionHeader('Altitud'),
+          _chartCard(LineChart(
+            series: [ChartSeries(seriesBy(pts.where((p) => p['alt'] != null).toList(), 'alt'), RC.green, 'Altitud')],
+            yLabel: (v) => v.toStringAsFixed(0),
+            xLabel: (v) => '${v.toStringAsFixed(1)} ${distUnit()}',
+          )),
+        ],
+        const SectionHeader('Aceleración (g)'),
+        _chartCard(LineChart(
+          series: [
+            ChartSeries(seriesBy(pts, 'acc_lon'), RC.red, 'Longitudinal'),
+            ChartSeries(seriesBy(pts, 'acc_lat'), RC.blue, 'Lateral'),
+            if (pts.any((p) => p['acc_vert'] != null)) ChartSeries(seriesBy(pts, 'acc_vert'), RC.yellow, 'Vertical'),
+          ],
+          symmetric: true,
+          fill: false,
+          yLabel: (v) => v.toStringAsFixed(1),
+          xLabel: (v) => '${v.toStringAsFixed(1)} ${distUnit()}',
+        )),
         const SectionHeader('Distribución de inclinación'),
         _leanHistogram(pts),
       ],
@@ -155,6 +207,41 @@ class _RideDetailScreenState extends State<RideDetailScreen> {
   LatLng? _finishOf(Json r) => r['circuit_finish_lat'] == null
       ? null
       : LatLng((r['circuit_finish_lat'] as num).toDouble(), (r['circuit_finish_lon'] as num).toDouble());
+
+  Widget _mapValues(Json r) {
+    Widget v(String label, String value) => Expanded(
+          child: Column(children: [
+            Text(value, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w900, fontStyle: FontStyle.italic)),
+            Text(label, style: const TextStyle(fontSize: 9, color: RC.muted, fontWeight: FontWeight.w700)),
+          ]),
+        );
+    return Container(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      decoration: BoxDecoration(color: Colors.black.withValues(alpha: .78), borderRadius: BorderRadius.circular(10)),
+      child: Row(children: [
+        v('V. MÁX', fmtSpeed(r['max_speed'])),
+        v('V. MEDIA', fmtSpeed(r['avg_speed'])),
+        v('INCL. IZQ', fmtLean(r['max_lean_left'])),
+        v('INCL. DER', fmtLean(r['max_lean_right'])),
+      ]),
+    );
+  }
+
+  Widget _leanLegend(Json r) => Row(children: [
+        Text('${fmtLean(r['max_lean_left'])} izq.', style: const TextStyle(fontSize: 11, color: RC.muted)),
+        const SizedBox(width: 6),
+        Expanded(
+          child: Container(
+            height: 6,
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(3),
+              gradient: const LinearGradient(colors: [RC.blue, Color(0xFF6E6E76), RC.red]),
+            ),
+          ),
+        ),
+        const SizedBox(width: 6),
+        Text('der. ${fmtLean(r['max_lean_right'])}', style: const TextStyle(fontSize: 11, color: RC.muted)),
+      ]);
 
   Widget _speedLegend(Json r) => Row(children: [
         Text(fmtSpeed(0), style: const TextStyle(fontSize: 11, color: RC.muted)),

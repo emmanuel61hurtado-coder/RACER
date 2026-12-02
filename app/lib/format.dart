@@ -35,6 +35,10 @@ String fmtDelta(int ms) => '${ms >= 0 ? '+' : '-'}${(ms.abs() / 1000).toStringAs
 
 String fmtLean(dynamic deg) => '${_n(deg).toDouble().toStringAsFixed(0)}°';
 
+String fmtG(dynamic g) => g == null ? '—' : '${(g as num).toStringAsFixed(2)} g';
+
+String fmtAlt(dynamic m) => m == null ? '—' : '${(m as num).toStringAsFixed(0)} m';
+
 String fmtPressure(dynamic bar) => bar == null ? '—' : '${(bar as num).toStringAsFixed(2)} bar';
 
 const _months = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
