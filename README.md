@@ -58,10 +58,13 @@ Sin GPS (escritorio/web) activa **Modo demo** en la pantalla principal para simu
 
 - Modos **Road / Circuit / Track** y botón GO! con cuenta atrás
 - Velocidad actual y máxima, distancia, tiempo en marcha, velocidad media
-- Ángulo de inclinación en vivo (acelerómetro) o estimado desde el GPS
+- Ángulo de inclinación en vivo (giroscopio y velocidad) o estimado desde el GPS
+- Aceleración máxima en los tres ejes: longitudinal, lateral y vertical (acelerómetro, o GPS sin eje vertical)
 - Auto-pausa al detenerte
 - Cronometraje de vueltas con línea de meta configurable (última, mejor, delta)
-- Detalle de cada sesión: mapa coloreado por velocidad, gráficas de velocidad e inclinación, distribución de inclinación, tabla de vueltas
+- Detalle de cada sesión: mapa de velocidad y mapa de inclinación con los máximos marcados, gráficas de velocidad, inclinación, altitud y aceleración, distribución de inclinación, tabla de vueltas
+- Catálogo de pistas: las 22 del calendario MotoGP 2026, las históricas del mundial y pistas de Colombia; cada piloto coloca su línea de meta. Cualquier recorrido se puede guardar como pista nueva
+- Catálogo de motos: 2.662 referencias de 83 marcas, 1.200 con ficha técnica. Los catálogos se regeneran con `backend/tools/build_circuits.py` y `backend/tools/build_bikes.py` (fuentes: MotoGP.com, Wikipedia CC BY-SA, Wikidata CC0 y OpenStreetMap ODbL)
 - Comparación de dos o más recorridos
 - Garaje con varias motos (reordenables), neumáticos y presiones de carretera/pista
 - Estadísticas totales, por modo, por mes, por moto y récords por circuito
