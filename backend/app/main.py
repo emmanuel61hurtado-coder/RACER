@@ -15,6 +15,7 @@ from . import analysis, exporters
 from .core.deps import current_user
 from .db import get_conn, init_db
 from .modules.authentication.routes import router as auth_router
+from .modules.catalog.routes import router as catalog_router
 from .modules.engine.routes import router as engine_router
 
 
@@ -36,6 +37,7 @@ app.add_middleware(
 )
 app.include_router(auth_router)
 app.include_router(engine_router)
+app.include_router(catalog_router)
 
 Mode = Literal["road", "circuit", "track"]
 User = dict
@@ -107,6 +109,7 @@ class BikeIn(BaseModel):
     track_front_pressure: Optional[float] = None
     track_rear_pressure: Optional[float] = None
     color: str = "#E10600"
+    catalog_id: str = ""  # model of the catalog this bike was created from
 
 
 BIKE_FIELDS = list(BikeIn.model_fields)
