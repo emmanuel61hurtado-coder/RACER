@@ -447,6 +447,8 @@ TileLayer darkTileLayer() => TileLayer(
       userAgentPackageName: 'com.racer.racer',
       maxNativeZoom: 19,
       tileBuilder: darkModeTileBuilder,
+      // fitting the camera right after layout aborted the pending tiles and left the map blank
+      tileProvider: NetworkTileProvider(abortObsoleteRequests: false),
     );
 
 enum TrackColor { speed, lean }
