@@ -345,7 +345,7 @@ class _BikeFormScreenState extends State<BikeFormScreen> {
     setState(() {
       catalogId = m['id'] as String;
       c['brand']!.text = m['brand'] as String;
-      c['model']!.text = m['model'] as String;
+      c['model']!.text = [m['model'], if (m['code'] != null) m['code']].join(' ');
       c['displacement']!.text = m['displacement']?.toString() ?? '';
     });
   }

@@ -101,6 +101,10 @@ class _CircuitCatalogScreenState extends State<CircuitCatalogScreen> {
   }
 }
 
+const _regions = {'EU': 'Europa', 'US': 'EE. UU.', 'CO': 'Colombia'};
+
+String _years(List v) => v[1] == null ? 'desde ${v[0]}' : (v[0] == v[1] ? '${v[0]}' : '${v[0]}–${v[1]}');
+
 /// Brands -> models -> specifications. Pops the chosen model (full Json).
 class BikeCatalogScreen extends StatefulWidget {
   const BikeCatalogScreen({super.key});
@@ -110,7 +114,8 @@ class BikeCatalogScreen extends StatefulWidget {
 }
 
 class _BikeCatalogScreenState extends State<BikeCatalogScreen> {
-  String brand = '', q = '';
+  String brand = '', q = '', region = '';
+  bool recent = false;
   Timer? _wait;
 
   @override
@@ -122,31 +127,38 @@ class _BikeCatalogScreenState extends State<BikeCatalogScreen> {
   @override
   Widget build(BuildContext context) {
     final models = brand.isNotEmpty || q.length >= 2;
+    Widget chip(String t, bool on, VoidCallback f) => FilterChip(
+        label: Text(t, style: const TextStyle(color: RC.text)), selected: on, onSelected: (_) => setState(f));
     return Scaffold(
       appBar: AppBar(title: Text(brand.isEmpty ? 'CATÁLOGO DE MOTOS' : brand.toUpperCase())),
       body: Column(children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
           child: TextField(
-            decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'Buscar referencia, p. ej. MT-07'),
+            decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'Buscar referencia o código, p. ej. MT-07 o RM33'),
             onChanged: (v) {
               _wait?.cancel();
               _wait = Timer(const Duration(milliseconds: 350), () => setState(() => q = v.trim()));
             },
           ),
         ),
-        if (brand.isNotEmpty)
+        if (models)
           Align(
             alignment: Alignment.centerLeft,
             child: Padding(
-              padding: const EdgeInsets.only(left: 16),
-              child: InputChip(label: Text(brand), onDeleted: () => setState(() => brand = '')),
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: Wrap(spacing: 8, children: [
+                if (brand.isNotEmpty)
+                  InputChip(label: Text(brand, style: const TextStyle(color: RC.text)), onDeleted: () => setState(() => brand = '')),
+                chip('Colombia', region == 'CO', () => region = region == 'CO' ? '' : 'CO'),
+                chip('Recientes 2026–27', recent, () => recent = !recent),
+              ]),
             ),
           ),
         Expanded(
           child: AsyncView<List<Json>>(
-            key: ValueKey('$brand|$q|$models'),
-            load: () => models ? Api.catalogBikes(brand: brand, q: q) : Api.catalogBrands(),
+            key: ValueKey('$brand|$q|$models|$region|$recent'),
+            load: () => models ? Api.catalogBikes(brand: brand, q: q, region: region, recent: recent) : Api.catalogBrands(),
             builder: (ctx, list, _) => list.isEmpty
                 ? const Center(child: Text('Sin resultados. Puedes escribir la moto a mano.', style: TextStyle(color: RC.muted)))
                 : ListView.builder(
@@ -167,12 +179,16 @@ class _BikeCatalogScreenState extends State<BikeCatalogScreen> {
       );
 
   Widget _model(BuildContext ctx, Json b) => ListTile(
-        title: Text('${b['brand']} ${b['model']}', style: const TextStyle(fontWeight: FontWeight.w700)),
+        title: Text('${b['brand']} ${b['model']}${b['code'] == null ? '' : ' ${b['code']}'}', style: const TextStyle(fontWeight: FontWeight.w700)),
         subtitle: Text(
           [
             if (b['displacement'] != null) '${b['displacement']} cc',
-            if (b['production'] != null) '${b['production']}',
-            (b['specs_count'] as int) >= 5 ? 'Ficha técnica' : 'Sin ficha completa',
+            if (b['years'] != null)
+              _years(b['years'] as List)
+            else if (b['production'] != null)
+              '${b['production']}',
+            if ((b['regions'] as List).isNotEmpty) [for (final r in b['regions'] as List) _regions[r] ?? r].join(', '),
+            if ((b['specs_count'] as int) >= 5) 'Ficha técnica',
           ].join(' · '),
           style: const TextStyle(color: RC.muted, fontSize: 12),
         ),
@@ -213,9 +229,15 @@ class BikeSpecs extends StatelessWidget {
   Widget build(BuildContext context) {
     final specs = (model['specs'] as Map).cast<String, dynamic>();
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      if (specs.isEmpty)
-        const Text('La fuente solo tiene el nombre de este modelo.', style: TextStyle(color: RC.muted)),
-      for (final e in specs.entries)
+      for (final e in {
+        if (model['code'] != null) 'Código de fábrica': '${model['code']}',
+        if (model['displacement'] != null) 'Cilindrada': '${model['displacement']} cc',
+        for (final y in ((model['years'] ?? const {}) as Map).entries)
+          if (y.value != null)
+            (y.key == 'US' ? 'Años de modelo, EE. UU.' : y.key == 'CO' ? 'Modelos en Colombia' : 'Matriculadas en Europa'):
+                _years(y.value as List) + (y.key == 'US' && (y.value as List)[0] == 2010 ? ' (o antes)' : ''),
+        ...specs,
+      }.entries)
         Container(
           padding: const EdgeInsets.symmetric(vertical: 8),
           decoration: const BoxDecoration(border: Border(bottom: BorderSide(color: RC.line))),
@@ -224,9 +246,19 @@ class BikeSpecs extends StatelessWidget {
             Expanded(child: Text('${e.value}', style: const TextStyle(fontSize: 13))),
           ]),
         ),
+      if (specs.isEmpty)
+        const Padding(
+          padding: EdgeInsets.only(top: 10),
+          child: Text('No hay ficha técnica abierta para esta referencia.', style: TextStyle(color: RC.muted)),
+        ),
+      if (model['specs_url'] != null)
+        TextButton(
+          onPressed: () => launchUrl(Uri.parse(model['specs_url'] as String), mode: LaunchMode.externalApplication),
+          child: const Text('Ficha general del modelo: Wikipedia (CC BY-SA 4.0)', style: TextStyle(fontSize: 11)),
+        ),
       TextButton(
         onPressed: () => launchUrl(Uri.parse(model['url'] as String), mode: LaunchMode.externalApplication),
-        child: Text('Fuente: ${model['source']}${model['source'] == 'Wikipedia' ? ' (CC BY-SA 4.0)' : ' (CC0)'}',
+        child: Text('Fuente: ${model['source']}${const {'Wikipedia': ' (CC BY-SA 4.0)', 'Wikidata': ' (CC0)', 'RDW': ' (registro de Países Bajos)', 'NHTSA': ' (EE. UU.)', 'datos.gov.co': ' (Risaralda y Boyacá, CC BY-SA 4.0)'}[model['source']] ?? ''}${model['date'] == null ? '' : ' · ${model['date']}'}',
             style: const TextStyle(fontSize: 11)),
       ),
     ]);

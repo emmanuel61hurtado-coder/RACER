@@ -168,8 +168,15 @@ class Api {
   // catalog
   static Future<List<Json>> catalogCircuits() async => (await get('/api/catalog/circuits') as List).cast<Json>();
   static Future<List<Json>> catalogBrands() async => (await get('/api/catalog/brands') as List).cast<Json>();
-  static Future<List<Json>> catalogBikes({String brand = '', String q = ''}) async =>
-      (await get('/api/catalog/bikes', {'brand': brand, 'q': q}) as List).cast<Json>();
+  static Future<List<Json>> catalogBikes({String brand = '', String q = '', String region = '', bool recent = false}) async =>
+      (await get('/api/catalog/bikes', {
+        'brand': brand,
+        'q': q,
+        'region': region,
+        if (recent) 'recent': 'true',
+        'limit': brand.isEmpty ? '600' : '6000',
+      }) as List)
+          .cast<Json>();
   static Future<Json> catalogBike(String id) async => await get('/api/catalog/bikes/$id') as Json;
 
   // circuits
