@@ -64,7 +64,7 @@ Sin GPS (escritorio/web) activa **Modo demo** en la pantalla principal para simu
 - Cronometraje de vueltas con línea de meta configurable (última, mejor, delta)
 - Detalle de cada sesión: mapa de velocidad y mapa de inclinación con los máximos marcados, gráficas de velocidad, inclinación, altitud y aceleración, distribución de inclinación, tabla de vueltas
 - Catálogo de pistas: las 22 del calendario MotoGP 2026, las históricas del mundial y pistas de Colombia; cada piloto coloca su línea de meta. Cualquier recorrido se puede guardar como pista nueva
-- Catálogo de motos: 2.662 referencias de 83 marcas, 1.200 con ficha técnica. Los catálogos se regeneran con `backend/tools/build_circuits.py` y `backend/tools/build_bikes.py` (fuentes: MotoGP.com, Wikipedia CC BY-SA, Wikidata CC0 y OpenStreetMap ODbL)
+- Catálogo de motos: 15.497 referencias de 161 marcas, 5.034 con código de fábrica y 1.200 con ficha técnica; se filtra por Colombia y por recientes (2026–27). No es completo: depende de lo que registra cada fuente. Se regenera con `backend/tools/build_bikes.py` y después `backend/tools/build_bikes_registry.py` (fuentes: Wikipedia CC BY-SA, Wikidata CC0, RDW dominio público, NHTSA y datos.gov.co CC BY-SA 4.0). Los de pistas, con `backend/tools/build_circuits.py` (MotoGP.com, Wikipedia y OpenStreetMap ODbL)
 - Comparación de dos o más recorridos
 - Garaje con varias motos (reordenables), neumáticos y presiones de carretera/pista
 - Estadísticas totales, por modo, por mes, por moto y récords por circuito
