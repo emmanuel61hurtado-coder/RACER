@@ -104,7 +104,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
           ),
           const Text(
             'Inclinación: monta el teléfono en vertical sobre la moto. Se calibra al pulsar GO! con la moto recta; '
-            'si no hay sensor disponible, se estima a partir del GPS.',
+            'en marcha se calcula con el giroscopio y la velocidad. Si no hay sensores, se estima a partir del GPS.',
             style: TextStyle(color: RC.muted, fontSize: 12),
           ),
           const SectionHeader('Circuitos'),

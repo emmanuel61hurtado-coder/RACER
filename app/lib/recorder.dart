@@ -20,7 +20,8 @@ class Sample {
   final double speed; // km/h
   final double? lean;
   final double? accuracy;
-  Sample(this.t, this.pos, this.alt, this.speed, this.lean, this.accuracy);
+  final double? accLon, accLat, accVert; // g, without gravity
+  Sample(this.t, this.pos, this.alt, this.speed, this.lean, this.accuracy, {this.accLon, this.accLat, this.accVert});
 
   Json toJson() => {
         't': t,
@@ -30,6 +31,9 @@ class Sample {
         'speed': speed,
         'lean': lean,
         'accuracy': accuracy,
+        'acc_lon': accLon,
+        'acc_lat': accLat,
+        'acc_vert': accVert,
       };
 }
 
@@ -66,11 +70,16 @@ class Recorder extends ChangeNotifier {
 
   StreamSubscription<Position>? _gpsSub;
   StreamSubscription<AccelerometerEvent>? _accSub;
+  StreamSubscription<GyroscopeEvent>? _gyroSub;
+  StreamSubscription<UserAccelerometerEvent>? _linSub;
   Timer? _ticker, _uploader, _sim;
   DateTime? _lastTick;
   int _slowSince = 0;
-  double _leanFiltered = 0;
-  double? _leanZero;
+  double? _leanZero, _pitchZero;
+  double _gx = 0, _gy = 0, _gz = 0; // gravity, low-pass
+  double _yawUp = 0, _yawBias = 0; // rad/s around the bike's vertical axis
+  double _fLon = 0, _fLat = 0, _fVert = 0; // low-pass accelerations (g)
+  double? _pkLon, _pkLat, _pkVert; // strongest value since the previous GPS sample
 
   int? get bestLap => lapTimes.isEmpty ? null : lapTimes.reduce(math.min);
   int? get lastLap => lapTimes.isEmpty ? null : lapTimes.last;
@@ -135,7 +144,11 @@ class Recorder extends ChangeNotifier {
           v ?? _derivedSpeed(p),
           sensorLean ? lean : null,
           p.accuracy,
+          accLon: _pkLon,
+          accLat: _pkLat,
+          accVert: _pkVert,
         ));
+        _pkLon = _pkLat = _pkVert = null;
       }, onError: (e) {
         error = 'GPS: $e';
         notifyListeners();
@@ -154,22 +167,59 @@ class Recorder extends ChangeNotifier {
     return metersBetween(last.pos, LatLng(p.latitude, p.longitude)) / dt * 3.6;
   }
 
-  /// Phone mounted upright (portrait) on the bike: lean = roll from gravity.
+  static const _gyroLeanKmh = 15.0;
+
+  /// Phone mounted upright (portrait), screen towards the rider.
+  ///
+  /// In a corner the apparent gravity stays aligned with the bike, so the accelerometer alone reads ~0°.
+  /// Moving, lean comes from the balance of a steady turn, sin(lean) = v · w / g, where w is the yaw rate
+  /// measured around the bike's own vertical axis. Nearly stopped, it comes from gravity.
   void _startLeanSensor() {
+    const period = SensorInterval.gameInterval;
     try {
-      _accSub = accelerometerEventStream(samplingPeriod: SensorInterval.gameInterval).listen((e) {
-        final roll = math.atan2(e.x, e.y) * 180 / math.pi;
-        _leanZero ??= roll; // calibrate at start
-        _leanFiltered = _leanFiltered * .85 + (roll - _leanZero!) * .15;
+      _accSub = accelerometerEventStream(samplingPeriod: period).listen((e) {
+        final k = _leanZero == null ? 1.0 : .1;
+        _gx += (e.x - _gx) * k;
+        _gy += (e.y - _gy) * k;
+        _gz += (e.z - _gz) * k;
+        _leanZero ??= math.atan2(_gx, _gy); // calibrate at start
+        _pitchZero ??= math.atan2(_gz, _gy);
+        if (sensorLean && speed < _gyroLeanKmh) _setLean(-(math.atan2(_gx, _gy) - _leanZero!));
+      }, onError: (_) {}, cancelOnError: true);
+      _gyroSub = gyroscopeEventStream(samplingPeriod: period).listen((e) {
+        final th = _pitchZero ?? 0;
+        _yawUp += (e.y * math.cos(th) + e.z * math.sin(th) - _yawUp) * .1;
+        if (speed < 1) _yawBias += (_yawUp - _yawBias) * .02;
         sensorLean = true;
-        lean = -_leanFiltered.clamp(-65.0, 65.0).toDouble();
+        if (speed >= _gyroLeanKmh) {
+          _setLean(-math.asin((speed / 3.6 * (_yawUp - _yawBias) / 9.81).clamp(-1.0, 1.0)));
+        }
       }, onError: (_) => sensorLean = false, cancelOnError: true);
+      _linSub = userAccelerometerEventStream(samplingPeriod: period).listen((e) {
+        final th = _pitchZero ?? 0, l = lean * math.pi / 180;
+        final up = e.y * math.cos(th) + e.z * math.sin(th); // bike axes
+        final back = -e.y * math.sin(th) + e.z * math.cos(th);
+        // low-pass removes engine vibration; then undo the lean to get road axes
+        _fLon += (-back / 9.81 - _fLon) * .2;
+        _fLat += ((e.x * math.cos(l) + up * math.sin(l)) / 9.81 - _fLat) * .2;
+        _fVert += ((up * math.cos(l) - e.x * math.sin(l)) / 9.81 - _fVert) * .2;
+        double peak(double? a, double b) => a == null || b.abs() > a.abs() ? b : a;
+        _pkLon = peak(_pkLon, _fLon);
+        _pkLat = peak(_pkLat, _fLat);
+        _pkVert = peak(_pkVert, _fVert);
+      }, onError: (_) {}, cancelOnError: true);
     } catch (_) {
       sensorLean = false;
     }
   }
 
-  void recalibrate() => _leanZero = null;
+  void _setLean(double rad) => lean = (rad * 180 / math.pi).clamp(-65.0, 65.0).toDouble();
+
+  /// With the bike upright and stopped.
+  void recalibrate() {
+    _leanZero = _pitchZero = null;
+    _yawBias = _yawUp;
+  }
 
   // Simulated rider on a closed loop around the circuit's finish line (or a default spot).
   void _startSim() {
@@ -185,6 +235,7 @@ class Recorder extends ChangeNotifier {
       final target = loop[idx.floor() % loop.length].$2;
       // brake hard (~9 m/s²), accelerate softer (~5 m/s²)
       final dv = (target - v).clamp(-8.0, 4.5);
+      final before = v;
       v = math.max(5, v + dv);
       var remaining = v / 3.6 * .25;
       while (remaining > 0) {
@@ -207,7 +258,10 @@ class Recorder extends ChangeNotifier {
       final l = math.atan(math.pow(v / 3.6, 2) * kappa / 9.81) * 180 / math.pi;
       lean = l.clamp(-58.0, 58.0).toDouble() + (rnd.nextDouble() - .5);
       t += 250;
-      _onSample(Sample(t, pos, 120 + rnd.nextDouble(), v + (rnd.nextDouble() - .5), lean, 3));
+      _onSample(Sample(t, pos, 120 + rnd.nextDouble(), v + (rnd.nextDouble() - .5), lean, 3,
+          accLon: (v - before) / 3.6 / .25 / 9.81,
+          accLat: math.tan(lean * math.pi / 180),
+          accVert: (rnd.nextDouble() - .5) * .3));
     });
   }
 
@@ -336,6 +390,8 @@ class Recorder extends ChangeNotifier {
   void _stopSources() {
     _gpsSub?.cancel();
     _accSub?.cancel();
+    _gyroSub?.cancel();
+    _linSub?.cancel();
     _ticker?.cancel();
     _uploader?.cancel();
     _sim?.cancel();
