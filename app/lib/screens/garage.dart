@@ -4,6 +4,7 @@ import '../api.dart';
 import '../format.dart';
 import '../theme.dart';
 import '../widgets.dart';
+import 'catalog.dart';
 import 'rides.dart';
 
 Color hexColor(String? s) {
@@ -223,6 +224,19 @@ class _BikeDetailScreenState extends State<BikeDetailScreen> {
                 ),
               ),
             ]),
+            if (((b['catalog_id'] ?? '') as String).isNotEmpty)
+              ExpansionTile(
+                title: const Text('Ficha técnica', style: TextStyle(fontWeight: FontWeight.w800)),
+                tilePadding: EdgeInsets.zero,
+                children: [
+                  FutureBuilder<Json>(
+                    future: Api.catalogBike(b['catalog_id'] as String),
+                    builder: (_, f) => f.hasData
+                        ? BikeSpecs(f.data!)
+                        : Text(f.hasError ? '${f.error}' : 'Cargando…', style: const TextStyle(color: RC.muted)),
+                  ),
+                ],
+              ),
             const SizedBox(height: 10),
             TextButton.icon(
               onPressed: () async {
@@ -257,6 +271,7 @@ class _BikeFormScreenState extends State<BikeFormScreen> {
       k: TextEditingController(text: widget.bike?[k]?.toString() ?? ''),
   };
   late String color = (widget.bike?['color'] as String?) ?? '#E10600';
+  late String catalogId = (widget.bike?['catalog_id'] as String?) ?? '';
   bool saving = false;
 
   static const colors = ['#E10600', '#FF6A00', '#FFD200', '#2EE59D', '#3DA9FC', '#7B61FF', '#FFFFFF', '#5A5A60'];
@@ -267,6 +282,12 @@ class _BikeFormScreenState extends State<BikeFormScreen> {
         body: Form(
           key: form,
           child: ListView(padding: const EdgeInsets.all(16), children: [
+            OutlinedButton.icon(
+              icon: const Icon(Icons.menu_book),
+              label: const Text('Elegir del catálogo'),
+              onPressed: _pick,
+            ),
+            const SizedBox(height: 12),
             _row([_f('brand', 'Marca *', required: true), _f('model', 'Modelo *', required: true)]),
             _row([_f('year', 'Año', number: true), _f('displacement', 'Cilindrada (cc)', number: true)]),
             _f('nickname', 'Apodo'),
@@ -318,6 +339,17 @@ class _BikeFormScreenState extends State<BikeFormScreen> {
         ),
       );
 
+  Future<void> _pick() async {
+    final m = await Navigator.push<Json>(context, MaterialPageRoute(builder: (_) => const BikeCatalogScreen()));
+    if (m == null || !mounted) return;
+    setState(() {
+      catalogId = m['id'] as String;
+      c['brand']!.text = m['brand'] as String;
+      c['model']!.text = m['model'] as String;
+      c['displacement']!.text = m['displacement']?.toString() ?? '';
+    });
+  }
+
   Future<void> _save() async {
     if (!form.currentState!.validate()) return;
     setState(() => saving = true);
@@ -337,6 +369,7 @@ class _BikeFormScreenState extends State<BikeFormScreen> {
       'track_front_pressure': n('track_front_pressure'),
       'track_rear_pressure': n('track_rear_pressure'),
       'color': color,
+      'catalog_id': catalogId,
     };
     try {
       final saved = await Api.saveBike(body, id: widget.bike?['id'] as int?);

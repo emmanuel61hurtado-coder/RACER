@@ -165,6 +165,13 @@ class Api {
   static Future<void> deleteBike(int id) => delete('/api/bikes/$id');
   static Future<void> reorderBikes(List<int> ids) => post('/api/bikes/reorder', {'ids': ids});
 
+  // catalog
+  static Future<List<Json>> catalogCircuits() async => (await get('/api/catalog/circuits') as List).cast<Json>();
+  static Future<List<Json>> catalogBrands() async => (await get('/api/catalog/brands') as List).cast<Json>();
+  static Future<List<Json>> catalogBikes({String brand = '', String q = ''}) async =>
+      (await get('/api/catalog/bikes', {'brand': brand, 'q': q}) as List).cast<Json>();
+  static Future<Json> catalogBike(String id) async => await get('/api/catalog/bikes/$id') as Json;
+
   // circuits
   static Future<List<Json>> circuits() async => (await get('/api/circuits') as List).cast<Json>();
   static Future<Json> saveCircuit(Json c, {int? id}) async =>

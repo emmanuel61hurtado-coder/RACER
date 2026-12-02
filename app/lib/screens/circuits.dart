@@ -6,13 +6,20 @@ import '../api.dart';
 import '../format.dart';
 import '../theme.dart';
 import '../widgets.dart';
+import 'catalog.dart';
 
 class CircuitsScreen extends StatelessWidget {
   const CircuitsScreen({super.key});
 
   @override
   Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: const Text('CIRCUITOS')),
+        appBar: AppBar(title: const Text('CIRCUITOS'), actions: [
+          TextButton.icon(
+            icon: const Icon(Icons.public),
+            label: const Text('Catálogo'),
+            onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const CircuitCatalogScreen())),
+          ),
+        ]),
         floatingActionButton: FloatingActionButton(
           backgroundColor: RC.red,
           foregroundColor: Colors.white,
@@ -54,19 +61,25 @@ class CircuitsScreen extends StatelessWidget {
 
 class CircuitFormScreen extends StatefulWidget {
   final Json? circuit;
-  const CircuitFormScreen({super.key, this.circuit});
+
+  /// Catalog track or recorded ride to start a new circuit from (name, location, length_m, lat, lon).
+  final Json? template;
+  const CircuitFormScreen({super.key, this.circuit, this.template});
 
   @override
   State<CircuitFormScreen> createState() => _CircuitFormScreenState();
 }
 
 class _CircuitFormScreenState extends State<CircuitFormScreen> {
-  late final name = TextEditingController(text: widget.circuit?['name'] as String? ?? '');
-  late final country = TextEditingController(text: widget.circuit?['country'] as String? ?? '');
-  late final length = TextEditingController(text: widget.circuit?['length_m']?.toString() ?? '');
+  late final name = TextEditingController(text: (widget.circuit ?? widget.template)?['name'] as String? ?? '');
+  late final country = TextEditingController(text: (widget.circuit?['country'] ?? widget.template?['location']) as String? ?? '');
+  late final length = TextEditingController(text: (widget.circuit ?? widget.template)?['length_m']?.toString() ?? '');
   late double radius = ((widget.circuit?['gate_radius_m'] ?? 30) as num).toDouble();
+  bool placed = false; // the rider set the finish line
   late LatLng finish = widget.circuit == null
-      ? const LatLng(4.6097, -74.0817)
+      ? (widget.template == null
+          ? const LatLng(4.6097, -74.0817)
+          : LatLng((widget.template!['lat'] as num).toDouble(), (widget.template!['lon'] as num).toDouble()))
       : LatLng((widget.circuit!['finish_lat'] as num).toDouble(), (widget.circuit!['finish_lon'] as num).toDouble());
 
   @override
@@ -106,8 +119,11 @@ class _CircuitFormScreenState extends State<CircuitFormScreen> {
               child: FlutterMap(
                 options: MapOptions(
                   initialCenter: finish,
-                  initialZoom: 16,
-                  onTap: (_, p) => setState(() => finish = p),
+                  initialZoom: widget.template != null && widget.template!['exact'] != true ? 15 : 16,
+                  onTap: (_, p) => setState(() {
+                    finish = p;
+                    placed = true;
+                  }),
                 ),
                 children: [
                   darkTileLayer(),
@@ -136,6 +152,9 @@ class _CircuitFormScreenState extends State<CircuitFormScreen> {
           FilledButton(
             onPressed: () async {
               if (name.text.trim().isEmpty) return toast(context, 'El nombre es obligatorio');
+              if (widget.template != null && widget.template!['exact'] != true && !placed) {
+                return toast(context, 'Toca el mapa para colocar la línea de meta: el catálogo solo indica dónde está la pista');
+              }
               try {
                 await Api.saveCircuit({
                   'name': name.text.trim(),

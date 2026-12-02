@@ -6,6 +6,7 @@ import '../api.dart';
 import '../format.dart';
 import '../theme.dart';
 import '../widgets.dart';
+import 'circuits.dart';
 
 /// Points as chart series: x = distance (km), y = value.
 List<Offset> seriesBy(List<Json> pts, String key, {double Function(double)? conv}) {
@@ -57,9 +58,10 @@ class _RideDetailScreenState extends State<RideDetailScreen> {
               ],
             ),
             PopupMenuButton<String>(
-              onSelected: (v) => v == 'edit' ? _edit() : _delete(),
+              onSelected: (v) => v == 'edit' ? _edit() : v == 'track' ? _saveAsTrack() : _delete(),
               itemBuilder: (_) => const [
                 PopupMenuItem(value: 'edit', child: Text('Editar')),
+                PopupMenuItem(value: 'track', child: Text('Guardar como pista nueva')),
                 PopupMenuItem(value: 'delete', child: Text('Eliminar', style: TextStyle(color: RC.red))),
               ],
             ),
@@ -374,6 +376,27 @@ class _RideDetailScreenState extends State<RideDetailScreen> {
     if (res == true) {
       _reload();
       AppState.I.changed();
+    }
+  }
+
+  /// New circuit whose finish line starts where the ride started (it can be moved on the map).
+  Future<void> _saveAsTrack() async {
+    final pts = (_ride?['points'] as List?)?.cast<Json>() ?? [];
+    if (pts.isEmpty) return toast(context, 'Este recorrido no tiene puntos GPS');
+    final ok = await Navigator.push<bool>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => CircuitFormScreen(template: {
+          'name': _ride!['title'],
+          'lat': pts.first['lat'],
+          'lon': pts.first['lon'],
+          'exact': true,
+        }),
+      ),
+    );
+    if (ok == true) {
+      AppState.I.changed();
+      if (mounted) toast(context, 'Pista guardada');
     }
   }
 
