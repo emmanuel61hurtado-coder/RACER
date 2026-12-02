@@ -21,6 +21,9 @@ from .modules.engine.routes import router as engine_router
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     init_db()
+    with get_conn() as c:  # rides recorded before acceleration was calculated
+        for r in c.execute("SELECT id FROM rides WHERE status='finished' AND acc_source IS NULL").fetchall():
+            _analyze(c, r["id"])
     yield
 
 
@@ -241,6 +244,9 @@ class PointIn(BaseModel):
     alt: Optional[float] = None
     speed: Optional[float] = None
     lean: Optional[float] = None
+    acc_lon: Optional[float] = None
+    acc_lat: Optional[float] = None
+    acc_vert: Optional[float] = None
     accuracy: Optional[float] = None
 
 
@@ -294,8 +300,10 @@ def add_points(rid: int, body: PointsIn, user: User = Depends(current_user)):
     with get_conn() as c:
         _owns(c, "rides", rid, user["id"], "Recorrido")
         c.executemany(
-            "INSERT INTO points (ride_id, t, lat, lon, alt, speed, lean, accuracy) VALUES (?,?,?,?,?,?,?,?)",
-            [(rid, p.t, p.lat, p.lon, p.alt, p.speed, p.lean, p.accuracy) for p in body.points],
+            "INSERT INTO points (ride_id, t, lat, lon, alt, speed, lean, accuracy, acc_lon, acc_lat, acc_vert) "
+            "VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+            [(rid, p.t, p.lat, p.lon, p.alt, p.speed, p.lean, p.accuracy, p.acc_lon, p.acc_lat, p.acc_vert)
+             for p in body.points],
         )
         n = c.execute("SELECT COUNT(*) FROM points WHERE ride_id=?", (rid,)).fetchone()[0]
     return {"ride_id": rid, "points": n}
@@ -304,11 +312,13 @@ def add_points(rid: int, body: PointsIn, user: User = Depends(current_user)):
 def _analyze(c, rid: int) -> None:
     ride = one(c.execute("SELECT * FROM rides WHERE id=?", (rid,)), "Recorrido")
     raw = rows(c.execute("SELECT * FROM points WHERE ride_id=? ORDER BY t", (rid,)))
-    pts = [analysis.Pt(p["t"], p["lat"], p["lon"], p["alt"], p["speed"], p["lean"]) for p in raw]
+    pts = [analysis.Pt(p["t"], p["lat"], p["lon"], p["alt"], p["speed"], p["lean"],
+                       p["acc_lon"], p["acc_lat"], p["acc_vert"]) for p in raw]
     analysis.fill_speeds(pts)
     analysis.estimate_lean(pts)
-    c.executemany("UPDATE points SET speed=?, lean=? WHERE id=?",
-                  [(round(p.speed, 2), round(p.lean, 2), r["id"]) for p, r in zip(pts, raw)])
+    source = analysis.estimate_accel(pts)
+    c.executemany("UPDATE points SET speed=?, lean=?, acc_lon=?, acc_lat=? WHERE id=?",
+                  [(round(p.speed, 2), round(p.lean, 2), round(p.acc_lon or 0, 3), round(p.acc_lat or 0, 3), r["id"]) for p, r in zip(pts, raw)])
     s = analysis.summarize(pts)
     c.execute("DELETE FROM laps WHERE ride_id=?", (rid,))
     best = None
@@ -325,9 +335,11 @@ def _analyze(c, rid: int) -> None:
             best = min((l["duration_ms"] for l in laps), default=None)
     c.execute(
         """UPDATE rides SET distance_m=?, duration_s=?, moving_s=?, max_speed=?, avg_speed=?,
-           max_lean_left=?, max_lean_right=?, max_alt=?, min_alt=?, best_lap_ms=? WHERE id=?""",
+           max_lean_left=?, max_lean_right=?, max_alt=?, min_alt=?, best_lap_ms=?,
+           max_accel=?, max_brake=?, max_lat_left=?, max_lat_right=?, max_vert=?, acc_source=? WHERE id=?""",
         (s["distance_m"], s["duration_s"], s["moving_s"], s["max_speed"], s["avg_speed"],
-         s["max_lean_left"], s["max_lean_right"], s["max_alt"], s["min_alt"], best, rid),
+         s["max_lean_left"], s["max_lean_right"], s["max_alt"], s["min_alt"], best,
+         s["max_accel"], s["max_brake"], s["max_lat_left"], s["max_lat_right"], s["max_vert"], source, rid),
     )
 
 
@@ -383,7 +395,7 @@ def get_ride(rid: int, include_points: bool = True, user: User = Depends(current
         ride["laps"] = rows(c.execute("SELECT * FROM laps WHERE ride_id=? ORDER BY number", (rid,)))
         if include_points:
             ride["points"] = rows(c.execute(
-                "SELECT t, lat, lon, alt, speed, lean FROM points WHERE ride_id=? ORDER BY t", (rid,)))
+                "SELECT t, lat, lon, alt, speed, lean, acc_lon, acc_lat, acc_vert FROM points WHERE ride_id=? ORDER BY t", (rid,)))
     return ride
 
 

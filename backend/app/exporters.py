@@ -57,7 +57,8 @@ def to_kml(ride: dict, points: list[dict]) -> str:
 def to_csv(points: list[dict]) -> str:
     out = io.StringIO()
     w = csv.writer(out)
-    w.writerow(["time_utc", "elapsed_s", "lat", "lon", "alt_m", "speed_kmh", "lean_deg"])
+    w.writerow(["time_utc", "elapsed_s", "lat", "lon", "alt_m", "speed_kmh", "lean_deg",
+                "acc_lon_g", "acc_lat_g", "acc_vert_g"])
     t0 = points[0]["t"] if points else 0
     for p in points:
         w.writerow([
@@ -65,5 +66,6 @@ def to_csv(points: list[dict]) -> str:
             "" if p["alt"] is None else f"{p['alt']:.1f}",
             "" if p["speed"] is None else f"{p['speed']:.1f}",
             "" if p["lean"] is None else f"{p['lean']:.1f}",
+            *("" if p[k] is None else f"{p[k]:.2f}" for k in ("acc_lon", "acc_lat", "acc_vert")),
         ])
     return out.getvalue()

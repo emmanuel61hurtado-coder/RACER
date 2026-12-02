@@ -8,6 +8,7 @@ EARTH_R = 6371000.0
 G = 9.81
 MOVING_KMH = 3.0  # below this speed the rider counts as stopped
 MAX_LEAN = 65.0
+MAX_G = 2.5  # larger GPS-derived accelerations are position noise
 
 
 def haversine(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
@@ -34,6 +35,9 @@ class Pt:
     alt: float | None
     speed: float | None  # km/h
     lean: float | None  # degrees, negative = left, positive = right
+    acc_lon: float | None = None  # g, + accelerating / - braking
+    acc_lat: float | None = None  # g, + right / - left
+    acc_vert: float | None = None  # g without gravity, + up; only the phone sensor can measure it
 
 
 def fill_speeds(pts: list[Pt]) -> None:
@@ -73,10 +77,31 @@ def estimate_lean(pts: list[Pt]) -> None:
         pts[i].lean = max(-MAX_LEAN, min(MAX_LEAN, lean))
 
 
+def estimate_accel(pts: list[Pt]) -> str:
+    """Fill longitudinal / lateral acceleration from GPS where the sensor gave none.
+
+    Returns the source: "sensor", "gps" or "mixed". A vertical value marks sensor data.
+    """
+    sensor = 0
+    for i, p in enumerate(pts):
+        if p.acc_vert is not None:
+            sensor += 1
+            continue
+        p.acc_lon = 0.0
+        a, b = pts[max(0, i - 1)], pts[min(len(pts) - 1, i + 1)]
+        dt = (b.t - a.t) / 1000
+        if 0 < dt <= 6:
+            g = ((b.speed or 0) - (a.speed or 0)) / 3.6 / dt / G
+            p.acc_lon = max(-MAX_G, min(MAX_G, g))
+        p.acc_lat = max(-MAX_G, min(MAX_G, math.tan(math.radians(p.lean or 0))))
+    return "gps" if sensor == 0 else "sensor" if sensor == len(pts) else "mixed"
+
+
 def summarize(pts: list[Pt]) -> dict:
     if not pts:
         return dict(distance_m=0, duration_s=0, moving_s=0, max_speed=0, avg_speed=0,
-                    max_lean_left=0, max_lean_right=0, max_alt=None, min_alt=None)
+                    max_lean_left=0, max_lean_right=0, max_alt=None, min_alt=None,
+                    max_accel=0, max_brake=0, max_lat_left=0, max_lat_right=0, max_vert=None)
     dist = 0.0
     moving = 0.0
     for i in range(1, len(pts)):
@@ -87,6 +112,9 @@ def summarize(pts: list[Pt]) -> dict:
             moving += dt
     duration = (pts[-1].t - pts[0].t) / 1000
     leans = [p.lean or 0 for p in pts]
+    lon = [p.acc_lon or 0 for p in pts]
+    lat = [p.acc_lat or 0 for p in pts]
+    vert = [abs(p.acc_vert) for p in pts if p.acc_vert is not None]
     alts = [p.alt for p in pts if p.alt is not None]
     return dict(
         distance_m=round(dist, 1),
@@ -98,6 +126,11 @@ def summarize(pts: list[Pt]) -> dict:
         max_lean_right=round(max(0, max(leans)), 1),
         max_alt=max(alts) if alts else None,
         min_alt=min(alts) if alts else None,
+        max_accel=round(max(0, max(lon)), 2),
+        max_brake=round(abs(min(0, min(lon))), 2),
+        max_lat_left=round(abs(min(0, min(lat))), 2),
+        max_lat_right=round(max(0, max(lat)), 2),
+        max_vert=round(max(vert), 2) if vert else None,
     )
 
 

@@ -57,3 +57,27 @@ def test_full_flow():
         assert c.get(f"/api/bikes/{bike['id']}", headers=h2).status_code == 404
         assert len(c.get("/api/circuits", headers=h2).json()) == 7  # own copy of the seed circuits
         assert c.post("/api/auth/login", json={"email": "a@test.com", "password": "malmal123"}).status_code == 401
+
+
+def test_acceleration_axes():
+    with TestClient(app) as c:
+        c.headers.update(signup(c, "acc@test.com"))
+
+        def ride(points):
+            rid = c.post("/api/rides", json={"mode": "road"}).json()["id"]
+            c.post(f"/api/rides/{rid}/points", json={"points": points})
+            return c.post(f"/api/rides/{rid}/finish").json()
+
+        base = [{"t": 1_700_000_000_000 + i * 1000, "lat": 4.6 + i * 2e-4, "lon": -74.0, "speed": v, "lean": 0}
+                for i, v in enumerate([0, 18, 36, 54, 54, 54, 18, 0])]
+        gps = ride(base)  # 18 km/h per second = 0.51 g
+        assert gps["acc_source"] == "gps" and gps["max_vert"] is None
+        assert abs(gps["max_accel"] - 0.51) < 0.02 and gps["max_brake"] > 0.7
+        assert c.post(f"/api/rides/{gps['id']}/reanalyze").json()["acc_source"] == "gps"
+
+        sensor = ride([{**p, "acc_lon": -0.9 if i == 6 else 0.4, "acc_lat": -1.1 if i == 2 else 0.8,
+                        "acc_vert": -0.6 if i == 3 else 0.1} for i, p in enumerate(base)])
+        assert sensor["acc_source"] == "sensor"
+        assert [sensor[k] for k in ("max_accel", "max_brake", "max_lat_left", "max_lat_right", "max_vert")] == [
+            0.4, 0.9, 1.1, 0.8, 0.6]
+        assert "acc_vert_g" in c.get(f"/api/rides/{sensor['id']}/export?format=csv").text

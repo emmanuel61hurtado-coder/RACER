@@ -236,6 +236,11 @@ def init_db() -> None:
         # multi-user migration: rows created before login existed have user_id NULL
         for table in ("bikes", "circuits", "rides"):
             _add_column(conn, table, "user_id", "INTEGER REFERENCES users(id) ON DELETE CASCADE")
+        for col in ("acc_lon", "acc_lat", "acc_vert"):
+            _add_column(conn, "points", col, "REAL")
+        for col in ("max_accel", "max_brake", "max_lat_left", "max_lat_right", "max_vert"):
+            _add_column(conn, "rides", col, "REAL")
+        _add_column(conn, "rides", "acc_source", "TEXT")  # NULL = recorded before acceleration existed
         # accounts created before email verification existed stay usable
         cols = {r["name"] for r in conn.execute("PRAGMA table_info(users)")}
         if "token_version" not in cols:
